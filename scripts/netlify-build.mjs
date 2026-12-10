@@ -14,12 +14,9 @@ function run(cmd, extraEnv = {}) {
 
 if (isPostgres) {
   console.log("PostgreSQL URL detected — generating PostgreSQL Prisma Client...");
-  const envOverride = { DATABASE_URL: dbUrl };
-  run(
-    "npx prisma generate --schema=prisma/schema.postgresql.prisma",
-    envOverride
-  );
-  run("node scripts/check-and-seed.mjs", envOverride);
+  run("npx prisma generate --schema=prisma/schema.postgresql.prisma", {
+    DATABASE_URL: dbUrl,
+  });
 } else {
   console.log("Using default Prisma schema (SQLite)...");
   run("npx prisma generate");
