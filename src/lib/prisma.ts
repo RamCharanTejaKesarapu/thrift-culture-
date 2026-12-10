@@ -4,7 +4,20 @@ const globalForPrisma = globalThis as unknown as {
   prisma: PrismaClient | undefined;
 };
 
-const databaseUrl = process.env.DATABASE_URL || process.env.NETLIFY_DB_URL;
+const pgFromDatabaseUrl =
+  process.env.DATABASE_URL?.startsWith("postgresql://") ||
+  process.env.DATABASE_URL?.startsWith("postgres://")
+    ? process.env.DATABASE_URL
+    : undefined;
+
+const pgFromNetlify =
+  process.env.NETLIFY_DB_URL?.startsWith("postgresql://") ||
+  process.env.NETLIFY_DB_URL?.startsWith("postgres://")
+    ? process.env.NETLIFY_DB_URL
+    : undefined;
+
+const databaseUrl =
+  pgFromNetlify || pgFromDatabaseUrl || process.env.DATABASE_URL;
 
 export const prisma =
   globalForPrisma.prisma ??

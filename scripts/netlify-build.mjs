@@ -1,8 +1,12 @@
 import { execSync } from "node:child_process";
 
-const dbUrl = process.env.DATABASE_URL || process.env.NETLIFY_DB_URL || "";
-const isPostgres =
-  dbUrl.startsWith("postgresql://") || dbUrl.startsWith("postgres://");
+const pgUrl =
+  (process.env.NETLIFY_DB_URL?.startsWith("postgres")
+    ? process.env.NETLIFY_DB_URL
+    : "") ||
+  (process.env.DATABASE_URL?.startsWith("postgres")
+    ? process.env.DATABASE_URL
+    : "");
 
 function run(cmd, extraEnv = {}) {
   console.log(`> ${cmd}`);
@@ -12,10 +16,10 @@ function run(cmd, extraEnv = {}) {
   });
 }
 
-if (isPostgres) {
+if (pgUrl) {
   console.log("PostgreSQL URL detected — generating PostgreSQL Prisma Client...");
   run("npx prisma generate --schema=prisma/schema.postgresql.prisma", {
-    DATABASE_URL: dbUrl,
+    DATABASE_URL: pgUrl,
   });
 } else {
   console.log("Using default Prisma schema (SQLite)...");

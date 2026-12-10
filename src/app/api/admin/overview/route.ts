@@ -104,9 +104,11 @@ export async function GET() {
       lowStockVariants,
       recentOrders,
       integrations: {
-        database: process.env.DATABASE_URL?.startsWith("postgresql")
-          ? "PostgreSQL"
-          : "SQLite (Prisma)",
+        database:
+          process.env.NETLIFY_DB_URL?.startsWith("postgres") ||
+          process.env.DATABASE_URL?.startsWith("postgres")
+            ? "PostgreSQL (Netlify DB)"
+            : "SQLite (Prisma)",
         payment: isRazorpayConfigured() ? "Razorpay Live/Test" : "Local Payment Sandbox",
         email: emailMode,
         storage: isCloudinaryConfigured() ? "Cloudinary CDN" : "Local /public/uploads",
