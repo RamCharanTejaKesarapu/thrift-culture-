@@ -199,11 +199,11 @@ export function SearchModal() {
       aria-modal="true"
       aria-label="Product Search, Visual Search, and Barcode Lookup"
     >
-      <div className="bg-white px-4 py-6 sm:px-8 shadow-xl max-h-[88vh] overflow-y-auto">
+      <div className="bg-white px-4 py-6 sm:px-8 shadow-xl max-h-[90dvh] overflow-y-auto pb-safe">
         <div className="mx-auto max-w-4xl">
           {/* Mode Tabs */}
-          <div className="mb-4 flex items-center justify-between border-b border-neutral-200 pb-3">
-            <div className="flex gap-2">
+          <div className="mb-4 flex items-center justify-between gap-2 border-b border-neutral-200 pb-3">
+            <div className="flex flex-wrap gap-1.5 sm:gap-2">
               <button
                 type="button"
                 onClick={() => setMode("TEXT")}
@@ -365,8 +365,8 @@ export function SearchModal() {
 
           {mode === "VISUAL" && (
             <div className="space-y-4">
-              <div className="flex flex-wrap items-center gap-4 border border-dashed border-neutral-300 bg-[#F7F7F5] p-5">
-                <label className="cursor-pointer bg-[#0A0A0A] px-5 py-2.5 text-xs font-bold tracking-wider text-[#F5F0E6] uppercase">
+              <div className="flex flex-wrap items-center gap-3 border border-dashed border-neutral-300 bg-[#F7F7F5] p-4 sm:p-5">
+                <label className="min-h-[44px] inline-flex items-center cursor-pointer bg-[#0A0A0A] px-5 py-2.5 text-xs font-bold tracking-wider text-[#F5F0E6] uppercase">
                   Upload Garment Photo
                   <input
                     type="file"
@@ -375,7 +375,7 @@ export function SearchModal() {
                     className="hidden"
                   />
                 </label>
-                <label className="cursor-pointer border border-[#0A0A0A] bg-white px-4 py-2.5 text-xs font-bold tracking-wider text-[#0A0A0A] uppercase">
+                <label className="min-h-[44px] inline-flex items-center cursor-pointer border border-[#0A0A0A] bg-white px-4 py-2.5 text-xs font-bold tracking-wider text-[#0A0A0A] uppercase">
                   Use Camera
                   <input
                     type="file"

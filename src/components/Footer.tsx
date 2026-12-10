@@ -33,7 +33,7 @@ export function Footer() {
 
   return (
     <footer className="mt-auto bg-[#0A0A0A] text-[#F5F0E6]">
-      <div className="mx-auto max-w-[1440px] px-4 py-14 sm:px-6 lg:px-8">
+      <div className="mx-auto max-w-[1440px] px-4 pt-14 pb-24 sm:px-6 md:pb-14 lg:px-8">
         <div className="grid grid-cols-1 gap-10 sm:grid-cols-2 lg:grid-cols-4">
           {/* Column 1: Shop */}
           <div>

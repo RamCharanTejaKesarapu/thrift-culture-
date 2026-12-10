@@ -11,6 +11,7 @@ import {
   Heart,
   MapPin,
   Ruler,
+  Share2,
   ShieldCheck,
   ShoppingBag,
   Sparkles,
@@ -19,6 +20,7 @@ import {
 } from "lucide-react";
 import { useStore } from "@/context/StoreContext";
 import { formatPrice } from "@/lib/currency";
+import { shareOrCopy } from "@/lib/share";
 import { ProductCard, type ProductCardData } from "./ProductCard";
 
 interface VariantData {
@@ -741,51 +743,70 @@ export function ProductDetailClient({
             </div>
 
             {/* Primary Actions */}
-            <div className="mt-6 flex gap-2.5">
+            <div className="mt-6 flex flex-col gap-2.5 sm:flex-row">
               <button
                 type="button"
                 disabled={adding || stock <= 0}
                 onClick={handleAdd}
-                className="flex flex-1 items-center justify-center gap-2 bg-[#0A0A0A] py-4 text-xs font-bold tracking-[0.2em] text-[#F5F0E6] uppercase transition hover:bg-neutral-800 disabled:cursor-not-allowed disabled:bg-neutral-300"
+                className="flex min-h-[48px] w-full items-center justify-center gap-2 bg-[#0A0A0A] py-4 text-xs font-bold tracking-[0.2em] text-[#F5F0E6] uppercase transition hover:bg-neutral-800 disabled:cursor-not-allowed disabled:bg-neutral-300 sm:w-auto sm:flex-1"
               >
                 <ShoppingBag className="h-4 w-4" />
                 {adding ? "ADDING..." : stock <= 0 ? "OUT OF STOCK" : "ADD TO BAG"}
               </button>
-              <button
-                type="button"
-                onClick={() => toggleWishlist(product.id)}
-                aria-label="Toggle wishlist"
-                title="Save to Wishlist"
-                className="flex w-12 items-center justify-center border border-[#0A0A0A] hover:bg-neutral-50"
-              >
-                <Heart
-                  className={`h-4 w-4 ${
-                    isWishlisted ? "fill-[#E50010] text-[#E50010]" : "text-[#0A0A0A]"
+              <div className="grid grid-cols-4 gap-2 sm:flex sm:gap-2.5">
+                <button
+                  type="button"
+                  onClick={() => toggleWishlist(product.id)}
+                  aria-label="Toggle wishlist"
+                  title="Save to Wishlist"
+                  className="flex h-12 w-full sm:w-12 items-center justify-center border border-[#0A0A0A] hover:bg-neutral-50"
+                >
+                  <Heart
+                    className={`h-4 w-4 ${
+                      isWishlisted ? "fill-[#E50010] text-[#E50010]" : "text-[#0A0A0A]"
+                    }`}
+                  />
+                </button>
+                <button
+                  type="button"
+                  onClick={() => toggleCompare(product.id)}
+                  aria-label="Compare product"
+                  title="Compare Piece"
+                  className={`flex h-12 w-full sm:w-12 items-center justify-center border transition ${
+                    isCompared
+                      ? "border-[#0A0A0A] bg-[#0A0A0A] text-[#F5F0E6]"
+                      : "border-neutral-300 text-[#0A0A0A] hover:border-[#0A0A0A]"
                   }`}
-                />
-              </button>
-              <button
-                type="button"
-                onClick={() => toggleCompare(product.id)}
-                aria-label="Compare product"
-                title="Compare Piece"
-                className={`flex w-12 items-center justify-center border transition ${
-                  isCompared
-                    ? "border-[#0A0A0A] bg-[#0A0A0A] text-[#F5F0E6]"
-                    : "border-neutral-300 text-[#0A0A0A] hover:border-[#0A0A0A]"
-                }`}
-              >
-                <GitCompareArrows className="h-4 w-4" />
-              </button>
-              <button
-                type="button"
-                onClick={handleOpenListPicker}
-                aria-label="Save to shopping list"
-                title="Save to Shopping List"
-                className="flex w-12 items-center justify-center border border-neutral-300 text-[#0A0A0A] hover:border-[#0A0A0A]"
-              >
-                <BookmarkPlus className="h-4 w-4" />
-              </button>
+                >
+                  <GitCompareArrows className="h-4 w-4" />
+                </button>
+                <button
+                  type="button"
+                  onClick={handleOpenListPicker}
+                  aria-label="Save to shopping list"
+                  title="Save to Shopping List"
+                  className="flex h-12 w-full sm:w-12 items-center justify-center border border-neutral-300 text-[#0A0A0A] hover:border-[#0A0A0A]"
+                >
+                  <BookmarkPlus className="h-4 w-4" />
+                </button>
+                <button
+                  type="button"
+                  onClick={async () => {
+                    const outcome = await shareOrCopy({
+                      title: product.title,
+                      text: `Check out ${product.title} on Thrift Culture`,
+                      url: window.location.href,
+                    });
+                    if (outcome === "copied") showToast("Product link copied!", "success");
+                    else if (outcome === "shared") showToast("Product shared!", "success");
+                  }}
+                  aria-label="Share product"
+                  title="Share"
+                  className="flex h-12 w-full sm:w-12 items-center justify-center border border-neutral-300 text-[#0A0A0A] hover:border-[#0A0A0A]"
+                >
+                  <Share2 className="h-4 w-4" />
+                </button>
+              </div>
             </div>
 
             {listPickerOpen && (

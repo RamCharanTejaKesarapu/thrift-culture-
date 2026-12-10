@@ -13,6 +13,7 @@ import {
   Wand2,
 } from "lucide-react";
 import { formatPrice } from "@/lib/currency";
+import { shareOrCopy } from "@/lib/share";
 import { useStore } from "@/context/StoreContext";
 
 interface BuilderVariant {
@@ -221,11 +222,19 @@ function OutfitBuilderInner() {
     showToast("Saved outfit to Account → Shopping Lists!", "success");
   }
 
-  function handleShareOutfitUrl() {
+  async function handleShareOutfitUrl() {
     const ids = [topId, bottomId, layerId].filter(Boolean).join(",");
     const shareUrl = `${window.location.origin}/outfit-builder?items=${encodeURIComponent(ids)}`;
-    navigator.clipboard?.writeText(shareUrl);
-    showToast("Shareable outfit link copied!", "success");
+    const outcome = await shareOrCopy({
+      title: outfitName.trim() || "Thrift Culture Custom Look",
+      text: "Check out this outfit look I built on Thrift Culture:",
+      url: shareUrl,
+    });
+    if (outcome === "copied") {
+      showToast("Shareable outfit link copied!", "success");
+    } else if (outcome === "shared") {
+      showToast("Shared outfit look!", "success");
+    }
   }
 
   return (

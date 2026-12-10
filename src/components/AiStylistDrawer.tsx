@@ -198,7 +198,7 @@ export function AiStylistDrawer() {
         className="fixed inset-0 bg-black/50 backdrop-blur-[1px]"
         onClick={() => setIsStylistOpen(false)}
       />
-      <aside className="relative z-10 flex h-full w-full max-w-md flex-col bg-white shadow-2xl">
+      <aside className="relative z-10 flex h-dvh max-h-dvh w-full max-w-md flex-col bg-white shadow-2xl pb-safe">
         <div className="flex items-center justify-between bg-[#0A0A0A] px-5 py-4 text-[#F5F0E6]">
           <div className="flex items-center gap-2">
             <Sparkles className="h-4 w-4 text-[#E50010]" />
@@ -421,13 +421,13 @@ export function AiStylistDrawer() {
             value={input}
             onChange={(e) => setInput(e.target.value)}
             placeholder="Ask follow-ups, sizes, matching trousers..."
-            className="flex-1 border border-neutral-300 px-3 py-2 text-xs outline-none focus:border-[#0A0A0A]"
+            className="min-h-[44px] flex-1 border border-neutral-300 px-3 py-2 text-sm sm:text-xs outline-none focus:border-[#0A0A0A]"
           />
           <button
             type="submit"
             disabled={loading}
             aria-label="Send message to AI Stylist"
-            className="bg-[#0A0A0A] p-2.5 text-[#F5F0E6] hover:bg-neutral-800 disabled:opacity-50"
+            className="min-h-[44px] min-w-[44px] flex items-center justify-center bg-[#0A0A0A] p-2.5 text-[#F5F0E6] hover:bg-neutral-800 disabled:opacity-50"
           >
             <Send className="h-4 w-4" />
           </button>

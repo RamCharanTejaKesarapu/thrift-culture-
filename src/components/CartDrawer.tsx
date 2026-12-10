@@ -43,7 +43,7 @@ export function CartDrawer() {
         aria-hidden="true"
         onClick={() => setIsCartOpen(false)}
       />
-      <aside className="relative z-10 flex h-full w-full max-w-md flex-col bg-white shadow-2xl">
+      <aside className="relative z-10 flex h-dvh max-h-dvh w-full max-w-md flex-col bg-white shadow-2xl pb-safe">
         {/* Header */}
         <div className="flex items-center justify-between border-b border-neutral-200 px-6 py-4">
           <div className="flex items-center gap-2">

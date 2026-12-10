@@ -11,6 +11,7 @@ import {
   Search,
   ShieldCheck,
   ShoppingBag,
+  Smartphone,
   Sparkles,
   User,
   X,
@@ -42,10 +43,17 @@ export function Navbar({
     setIsStylistOpen,
   } = useStore();
   const [mobileOpen, setMobileOpen] = useState(false);
+  const [canInstallApp, setCanInstallApp] = useState(false);
   const [liveAnnouncement, setLiveAnnouncement] = useState({
     text: announcementText,
     link: announcementLink,
   });
+
+  useEffect(() => {
+    const onInstallReady = () => setCanInstallApp(true);
+    window.addEventListener("tc:pwa-install-available", onInstallReady);
+    return () => window.removeEventListener("tc:pwa-install-available", onInstallReady);
+  }, []);
 
   useEffect(() => {
     fetch("/api/storefront", { cache: "no-store" })
@@ -67,7 +75,7 @@ export function Navbar({
   const isAdmin = user?.role === "ADMIN" || user?.role === "SUPER_ADMIN";
 
   return (
-    <header className="sticky top-0 z-40 w-full">
+    <header className="sticky top-0 z-40 w-full pt-safe bg-[#0A0A0A]">
       <a
         href="#main-content"
         className="sr-only focus:not-sr-only focus:absolute focus:top-2 focus:left-2 focus:z-50 focus:bg-white focus:px-3 focus:py-1.5 focus:text-xs focus:font-bold focus:text-black"
@@ -199,7 +207,7 @@ export function Navbar({
             <Link
               href="/wishlist"
               aria-label="Wishlist"
-              className="relative text-[#F5F0E6] hover:text-white transition"
+              className="hidden md:inline-flex relative text-[#F5F0E6] hover:text-white transition"
             >
               <Heart className="h-5 w-5 stroke-[1.75]" />
               {wishlistIds.length > 0 && (
@@ -295,6 +303,19 @@ export function Navbar({
                 >
                   ADMIN DASHBOARD
                 </Link>
+              )}
+              {canInstallApp && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setMobileOpen(false);
+                    window.dispatchEvent(new CustomEvent("tc:trigger-pwa-install"));
+                  }}
+                  className="mt-1 inline-flex min-h-[42px] items-center justify-center gap-2 border border-[#F5F0E6]/40 bg-neutral-900 px-3 py-2 text-xs font-bold tracking-wider text-[#F5F0E6] uppercase"
+                >
+                  <Smartphone className="h-3.5 w-3.5 text-[#E50010]" />
+                  Install Android App
+                </button>
               )}
             </div>
           </nav>

@@ -5,6 +5,7 @@ import Link from "next/link";
 import { Award, Copy, Gift, Share2, Sparkles, Ticket, Users } from "lucide-react";
 import { useStore } from "@/context/StoreContext";
 import { formatPrice } from "@/lib/currency";
+import { shareOrCopy } from "@/lib/share";
 
 interface TierRule {
   name: "BRONZE" | "SILVER" | "GOLD" | "OBSIDIAN";
@@ -193,7 +194,7 @@ export default function MembershipPage() {
             </p>
           </div>
           {account && (
-            <div className="border border-neutral-700 bg-neutral-900 p-5 min-w-[280px]">
+            <div className="w-full border border-neutral-700 bg-neutral-900 p-5 md:w-auto md:min-w-[280px]">
               <span className="text-[10px] font-bold tracking-[0.2em] text-neutral-400 uppercase">
                 Current Tier
               </span>
@@ -353,12 +354,20 @@ export default function MembershipPage() {
                   </button>
                   <button
                     type="button"
-                    onClick={() => {
+                    onClick={async () => {
                       const shareUrl = `${window.location.origin}/register?ref=${account.referralCode}`;
-                      navigator.clipboard?.writeText(shareUrl);
-                      showToast("Shareable referral link copied!", "success");
+                      const outcome = await shareOrCopy({
+                        title: "Join Thrift Culture Circle",
+                        text: `Sign up with my Thrift Culture referral code ${account.referralCode} for bonus rewards!`,
+                        url: shareUrl,
+                      });
+                      if (outcome === "copied") {
+                        showToast("Shareable referral link copied!", "success");
+                      } else if (outcome === "shared") {
+                        showToast("Shared invite link!", "success");
+                      }
                     }}
-                    className="inline-flex items-center gap-1 text-xs font-bold uppercase hover:underline"
+                    className="inline-flex min-h-[36px] items-center gap-1 text-xs font-bold uppercase hover:underline"
                   >
                     <Share2 className="h-3.5 w-3.5" /> Share Link
                   </button>
