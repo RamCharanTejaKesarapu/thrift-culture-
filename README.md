@@ -1,9 +1,13 @@
 # Thrift Culture — Full-Stack Fashion E-Commerce Platform
 
 **Brand:** Thrift Culture (`TC`) — *Buy • Wear • Repeat*  
-**Domain:** `thriftculture.in` · **Support:** `support@thriftculture.in` · **Currency:** India (`INR ₹`)
+**Live Preview / Netlify:** `https://thrift-culture.netlify.app`  
+**GitHub Repository:** `https://github.com/RamCharanTejaKesarapu/thrift-culture-`  
+**Support:** `support@thriftculture.in` · **Currency:** India (`INR ₹`)
 
 A complete, production-ready fashion e-commerce storefront, REST API backend, relational Prisma database, checkout & webhook pipeline, automated email notification system, and full-featured Admin Dashboard inspired by the H&M India shopping experience.
+
+[![Deploy to Netlify](https://www.netlify.com/img/deploy/button.svg)](https://app.netlify.com/start/deploy?repository=https://github.com/RamCharanTejaKesarapu/thrift-culture-)
 
 ---
 
