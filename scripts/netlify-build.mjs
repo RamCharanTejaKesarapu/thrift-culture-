@@ -1,8 +1,5 @@
 import { execSync } from "node:child_process";
-import fs from "node:fs";
-import path from "node:path";
 
-const root = process.cwd();
 const dbUrl = process.env.DATABASE_URL || process.env.NETLIFY_DB_URL || "";
 const isPostgres =
   dbUrl.startsWith("postgresql://") || dbUrl.startsWith("postgres://");
@@ -16,19 +13,17 @@ function run(cmd, extraEnv = {}) {
 }
 
 if (isPostgres) {
-  console.log("PostgreSQL URL detected — switching Prisma schema to PostgreSQL...");
-  const pgSchema = path.join(root, "prisma", "schema.postgresql.prisma");
-  const activeSchema = path.join(root, "prisma", "schema.prisma");
-  fs.copyFileSync(pgSchema, activeSchema);
-
+  console.log("PostgreSQL URL detected — generating PostgreSQL Prisma Client...");
   const envOverride = { DATABASE_URL: dbUrl };
-  run("npx prisma generate", envOverride);
-  run("npx prisma db push --skip-generate", envOverride);
+  run(
+    "npx prisma generate --schema=prisma/schema.postgresql.prisma",
+    envOverride
+  );
 
   let needsSeed = false;
   try {
     execSync(
-      `node -e "const { PrismaClient } = require('@prisma/client'); const p = new PrismaClient(); p.category.count().then(c => process.exit(c === 0 ? 42 : 0)).catch(() => process.exit(0)).finally(() => p.$disconnect())"`,
+      `node -e "const { PrismaClient } = require('@prisma/client'); const p = new PrismaClient(); p.category.count().then(c => { console.log('Existing categories:', c); process.exit(c === 0 ? 42 : 0); }).catch(err => { console.error('Seed check skipped:', err.message); process.exit(0); }).finally(() => p.$disconnect())"`,
       { stdio: "inherit", env: { ...process.env, ...envOverride } }
     );
   } catch (err) {
@@ -37,11 +32,11 @@ if (isPostgres) {
     }
   }
   if (needsSeed) {
-    console.log("Empty database detected — seeding initial catalog & admin...");
+    console.log("Empty PostgreSQL database detected — seeding initial catalog & admin...");
     run("npx tsx prisma/seed.ts", envOverride);
   }
 } else {
-  console.log("Using existing Prisma schema (SQLite / default)...");
+  console.log("Using default Prisma schema (SQLite)...");
   run("npx prisma generate");
 }
 
