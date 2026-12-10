@@ -39,10 +39,12 @@ import {
 import { AdminAdvancedAnalyticsTab } from "@/components/admin/AdminAdvancedAnalyticsTab";
 import { AdminStoresLoyaltyTab } from "@/components/admin/AdminStoresLoyaltyTab";
 import { AdminOperationsTab } from "@/components/admin/AdminOperationsTab";
+import { AdminAiVisualTab } from "@/components/admin/AdminAiVisualTab";
 
 type TabKey =
   | "overview"
   | "analytics"
+  | "ai_visual"
   | "products"
   | "categories"
   | "orders"
@@ -292,7 +294,8 @@ export default function AdminDashboardPage() {
 
   const navItems: { key: TabKey; label: string; icon: React.ComponentType<{ className?: string }> }[] = [
     { key: "overview", label: "Overview & KPIs", icon: BarChart3 },
-    { key: "analytics", label: "Forecast & A/B Tests", icon: TrendingUp },
+    { key: "analytics", label: "Forecast & BI Metrics", icon: TrendingUp },
+    { key: "ai_visual", label: "AI & Visual Controls", icon: Cpu },
     { key: "products", label: "Products & Stock", icon: Box },
     { key: "categories", label: "Categories", icon: FolderTree },
     { key: "orders", label: "Orders", icon: Package },
@@ -828,6 +831,7 @@ export default function AdminDashboardPage() {
             )}
 
             {tab === "analytics" && <AdminAdvancedAnalyticsTab />}
+            {tab === "ai_visual" && <AdminAiVisualTab />}
             {tab === "stores_loyalty" && <AdminStoresLoyaltyTab />}
             {tab === "operations" && <AdminOperationsTab />}
           </>

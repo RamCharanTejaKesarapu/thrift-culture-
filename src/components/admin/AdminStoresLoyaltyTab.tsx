@@ -64,12 +64,23 @@ export function AdminStoresLoyaltyTab() {
   const [selectedStoreId, setSelectedStoreId] = useState("");
   const [ptsDelta, setPtsDelta] = useState<Record<string, string>>({});
   const [ticketReplies, setTicketReplies] = useState<Record<string, string>>({});
+  const [loyConfig, setLoyConfig] = useState<{
+    pointsPerRupeeDivisor: number;
+    rupeePerPoint: number;
+    pointsExpiryDays: number;
+    welcomeBonusPoints: number;
+    referralRewardPoints: number;
+  } | null>(null);
+  const [vouchers, setVouchers] = useState<
+    Array<{ id: string; code: string; discountAmount: number; isUsed: boolean; user: { name: string } }>
+  >([]);
 
   async function reload() {
-    const [stRes, loyRes, tkRes] = await Promise.all([
+    const [stRes, loyRes, tkRes, cfgRes] = await Promise.all([
       fetch("/api/admin/stores", { cache: "no-store" }),
       fetch("/api/admin/loyalty", { cache: "no-store" }),
       fetch("/api/admin/tickets", { cache: "no-store" }),
+      fetch("/api/admin/loyalty/config", { cache: "no-store" }),
     ]);
     if (stRes.ok) {
       const d = await stRes.json();
@@ -87,6 +98,11 @@ export function AdminStoresLoyaltyTab() {
       const d = await tkRes.json();
       setTickets(d.tickets || []);
     }
+    if (cfgRes.ok) {
+      const d = await cfgRes.json();
+      if (d.config) setLoyConfig(d.config);
+      setVouchers(d.vouchers || []);
+    }
     setLoading(false);
   }
 
@@ -96,8 +112,9 @@ export function AdminStoresLoyaltyTab() {
       fetch("/api/admin/stores", { cache: "no-store" }).then((r) => (r.ok ? r.json() : null)),
       fetch("/api/admin/loyalty", { cache: "no-store" }).then((r) => (r.ok ? r.json() : null)),
       fetch("/api/admin/tickets", { cache: "no-store" }).then((r) => (r.ok ? r.json() : null)),
+      fetch("/api/admin/loyalty/config", { cache: "no-store" }).then((r) => (r.ok ? r.json() : null)),
     ])
-      .then(([st, loy, tk]) => {
+      .then(([st, loy, tk, cfg]) => {
         if (!active) return;
         if (st) {
           const stList = st.stores || [];
@@ -112,6 +129,10 @@ export function AdminStoresLoyaltyTab() {
         }
         if (tk) {
           setTickets(tk.tickets || []);
+        }
+        if (cfg) {
+          if (cfg.config) setLoyConfig(cfg.config);
+          setVouchers(cfg.vouchers || []);
         }
         setLoading(false);
       })
@@ -162,6 +183,20 @@ export function AdminStoresLoyaltyTab() {
     if (res.ok) {
       setPtsDelta((p) => ({ ...p, [accountId]: "" }));
       showToast("Points updated", "success");
+      await reload();
+    }
+  }
+
+  async function handleSaveLoyaltyConfig(e: React.FormEvent) {
+    e.preventDefault();
+    if (!loyConfig) return;
+    const res = await fetch("/api/admin/loyalty/config", {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(loyConfig),
+    });
+    if (res.ok) {
+      showToast("Loyalty program rules updated", "success");
       await reload();
     }
   }
@@ -325,6 +360,102 @@ export function AdminStoresLoyaltyTab() {
             </tbody>
           </table>
         </div>
+
+        {loyConfig && (
+          <form
+            onSubmit={handleSaveLoyaltyConfig}
+            className="border-t border-neutral-200 pt-4 space-y-3 text-xs"
+          >
+            <p className="font-bold uppercase tracking-wider">
+              Configurable Loyalty Business Rules
+            </p>
+            <div className="grid grid-cols-2 gap-3 sm:grid-cols-5">
+              <div>
+                <label className="block text-[10px] font-bold uppercase text-neutral-500">
+                  ₹ Divisor / Pt
+                </label>
+                <input
+                  type="number"
+                  min={1}
+                  value={loyConfig.pointsPerRupeeDivisor}
+                  onChange={(e) =>
+                    setLoyConfig({
+                      ...loyConfig,
+                      pointsPerRupeeDivisor: Number(e.target.value) || 20,
+                    })
+                  }
+                  className="mt-1 w-full border border-neutral-300 px-2.5 py-1.5"
+                />
+              </div>
+              <div>
+                <label className="block text-[10px] font-bold uppercase text-neutral-500">
+                  ₹ Value / Pt
+                </label>
+                <input
+                  type="number"
+                  step="0.1"
+                  min={0.1}
+                  value={loyConfig.rupeePerPoint}
+                  onChange={(e) =>
+                    setLoyConfig({
+                      ...loyConfig,
+                      rupeePerPoint: Number(e.target.value) || 1,
+                    })
+                  }
+                  className="mt-1 w-full border border-neutral-300 px-2.5 py-1.5"
+                />
+              </div>
+              <div>
+                <label className="block text-[10px] font-bold uppercase text-neutral-500">
+                  Expiry (Days)
+                </label>
+                <input
+                  type="number"
+                  min={30}
+                  value={loyConfig.pointsExpiryDays}
+                  onChange={(e) =>
+                    setLoyConfig({
+                      ...loyConfig,
+                      pointsExpiryDays: Number(e.target.value) || 365,
+                    })
+                  }
+                  className="mt-1 w-full border border-neutral-300 px-2.5 py-1.5"
+                />
+              </div>
+              <div>
+                <label className="block text-[10px] font-bold uppercase text-neutral-500">
+                  Referral Bonus
+                </label>
+                <input
+                  type="number"
+                  min={0}
+                  value={loyConfig.referralRewardPoints}
+                  onChange={(e) =>
+                    setLoyConfig({
+                      ...loyConfig,
+                      referralRewardPoints: Number(e.target.value) || 250,
+                    })
+                  }
+                  className="mt-1 w-full border border-neutral-300 px-2.5 py-1.5"
+                />
+              </div>
+              <div className="flex items-end">
+                <button
+                  type="submit"
+                  className="w-full bg-[#0A0A0A] py-2 text-[11px] font-bold text-[#F5F0E6] uppercase"
+                >
+                  Save Rules
+                </button>
+              </div>
+            </div>
+            {vouchers.length > 0 && (
+              <p className="text-[11px] text-neutral-500">
+                Active Customer Vouchers Generated: <strong>{vouchers.length}</strong> (
+                {vouchers.filter((v) => v.isUsed).length} redeemed at checkout)
+              </p>
+            )}
+          </form>
+        )}
       </div>
 
       {/* Support Tickets Desk */}

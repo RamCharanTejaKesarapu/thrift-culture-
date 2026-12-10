@@ -417,6 +417,41 @@ export async function seedAdvancedFeatures(prisma: PrismaClient = defaultPrisma)
     });
   }
 
+  // 9. SystemSetting & LoyaltyConfig defaults
+  await prisma.systemSetting.upsert({
+    where: { key: "default" },
+    update: {},
+    create: {
+      key: "default",
+      aiEnabled: true,
+      visualSearchEnabled: true,
+      personalizationEnabled: true,
+      aiProvider: "GEMINI",
+      aiModel: "gemini-2.5-flash",
+      stylistRateLimitPerMin: 25,
+      visualRateLimitPerMin: 15,
+    },
+  });
+
+  await prisma.loyaltyConfig.upsert({
+    where: { key: "default" },
+    update: {},
+    create: {
+      key: "default",
+      pointsPerRupeeDivisor: 20,
+      rupeePerPoint: 1.0,
+      pointsExpiryDays: 365,
+      welcomeBonusPoints: 100,
+      referralRewardPoints: 250,
+      tiersJson: JSON.stringify([
+        { name: "BRONZE", minLifetime: 0, multiplier: 1, perks: ["Earn 1 pt per ₹20 spent", "Member exclusive drops"] },
+        { name: "SILVER", minLifetime: 500, multiplier: 1.25, perks: ["1.25× points multiplier", "Free gift wrapping", "200 birthday bonus pts"] },
+        { name: "GOLD", minLifetime: 1500, multiplier: 1.5, perks: ["1.5× points multiplier", "Early access to Archive Drops", "Priority returns"] },
+        { name: "OBSIDIAN", minLifetime: 3500, multiplier: 2, perks: ["2× points multiplier", "Complimentary express shipping", "Dedicated stylist support"] },
+      ]),
+    },
+  });
+
   console.log("Advanced seed features completed!");
 }
 

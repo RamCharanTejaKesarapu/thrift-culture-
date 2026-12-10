@@ -2,7 +2,7 @@
 
 import React, { useEffect, useState } from "react";
 import Link from "next/link";
-import { Send, ShoppingBag, Sparkles, X } from "lucide-react";
+import { Heart, Send, ShoppingBag, Sparkles, X } from "lucide-react";
 import { useStore } from "@/context/StoreContext";
 import { formatPrice } from "@/lib/currency";
 
@@ -11,34 +11,53 @@ interface RecommendedProduct {
   title: string;
   slug: string;
   basePrice: number;
+  availableStock?: number;
+  inStockSizeCodes?: string[];
+  colors?: Array<{ id: string; name: string; hexCode: string }>;
   images: { url: string }[];
-  variants: { id: string; size: { code: string } }[];
+  variants: Array<{
+    id: string;
+    size: { code: string };
+    color: { name: string };
+    inventory: { quantity: number; reserved: number } | null;
+  }>;
 }
 
 interface StylistMessage {
   role: "user" | "assistant";
   text: string;
   products?: RecommendedProduct[];
+  outfitBundle?: { items: RecommendedProduct[]; totalPrice: number } | null;
   provider?: string;
 }
 
 const QUICK_PROMPTS = [
-  "Casual college outfit under ₹2500",
-  "Minimalist workwear blazer look for women",
-  "Winter streetwear layering under ₹4500",
-  "Kids organic cotton weekend essentials",
+  "Suggest an outfit for a birthday party",
+  "Recommend casual outfits under ₹2,000",
+  "Formal outfits for college presentations",
+  "Summer outfits for men",
+  "Show me minimal streetwear",
 ];
 
 export function AiStylistDrawer() {
-  const { isStylistOpen, setIsStylistOpen, addToCart } = useStore();
+  const {
+    isStylistOpen,
+    setIsStylistOpen,
+    addToCart,
+    wishlistIds,
+    toggleWishlist,
+    trackEvent,
+  } = useStore();
   const [input, setInput] = useState("");
   const [occasion, setOccasion] = useState("");
   const [budget, setBudget] = useState("");
+  const [selectedSize, setSelectedSize] = useState("");
   const [loading, setLoading] = useState(false);
+  const [variantPick, setVariantPick] = useState<Record<string, string>>({});
   const [messages, setMessages] = useState<StylistMessage[]>([
     {
       role: "assistant",
-      text: "Welcome to Thrift Culture AI Stylist. Tell me an occasion, vibe, or budget (e.g. 'Office blazer look under ₹4500') and I'll curate real in-stock pieces.",
+      text: "Welcome to Thrift Culture AI Stylist. Ask for outfits by occasion, size, color, or budget in ₹—or follow up to refine sizing, colors, or matching pieces.",
     },
   ]);
 
@@ -56,31 +75,115 @@ export function AiStylistDrawer() {
   async function sendPrompt(promptText: string) {
     const trimmed = promptText.trim();
     if (!trimmed) return;
-    setMessages((prev) => [...prev, { role: "user", text: trimmed }]);
+    const historySnapshot = messages.slice(-6).map((m) => ({ role: m.role, text: m.text }));
+    const assistantIndex = messages.length + 1;
+
+    setMessages((prev) => [
+      ...prev,
+      { role: "user", text: trimmed },
+      { role: "assistant", text: "" },
+    ]);
     setInput("");
     setLoading(true);
+    trackEvent("AI_STYLIST_QUERY", { query: trimmed, metadata: { occasion, budget, selectedSize } });
+
     try {
-      const res = await fetch("/api/ai/stylist", {
+      const res = await fetch("/api/ai/stylist?stream=1", {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: { "Content-Type": "application/json", Accept: "text/event-stream" },
         body: JSON.stringify({
           message: trimmed,
+          history: historySnapshot,
           occasion: occasion || undefined,
           budget: budget ? Number(budget) : undefined,
+          selectedSize: selectedSize || undefined,
+          stream: true,
         }),
       });
-      const data = await res.json();
-      setMessages((prev) => [
-        ...prev,
-        {
-          role: "assistant",
-          text: data.reply || data.error || "Here are curated matches for you.",
-          products: data.recommendations || [],
-          provider: data.provider,
-        },
-      ]);
+
+      if (!res.ok) {
+        const errData = await res.json().catch(() => ({}));
+        setMessages((prev) =>
+          prev.map((m, i) =>
+            i === assistantIndex
+              ? { ...m, text: errData.error || "Stylist temporarily unavailable." }
+              : m
+          )
+        );
+        return;
+      }
+
+      const contentType = res.headers.get("content-type") || "";
+      if (contentType.includes("text/event-stream") && res.body) {
+        const reader = res.body.getReader();
+        const decoder = new TextDecoder();
+        let buffer = "";
+
+        while (true) {
+          const { done, value } = await reader.read();
+          if (done) break;
+          buffer += decoder.decode(value, { stream: true });
+          const lines = buffer.split("\n\n");
+          buffer = lines.pop() || "";
+
+          for (const frame of lines) {
+            const dataLine = frame.replace(/^data:\s*/, "").trim();
+            if (!dataLine) continue;
+            try {
+              const evt = JSON.parse(dataLine);
+              if (evt.type === "chunk" && evt.text) {
+                setMessages((prev) =>
+                  prev.map((m, i) =>
+                    i === assistantIndex ? { ...m, text: m.text + evt.text } : m
+                  )
+                );
+              } else if (evt.type === "done" && evt.payload) {
+                setMessages((prev) =>
+                  prev.map((m, i) =>
+                    i === assistantIndex
+                      ? {
+                          role: "assistant",
+                          text: evt.payload.reply,
+                          products: evt.payload.recommendations || [],
+                          outfitBundle: evt.payload.outfitBundle || null,
+                          provider: evt.payload.provider,
+                        }
+                      : m
+                  )
+                );
+              }
+            } catch {}
+          }
+        }
+      } else {
+        const data = await res.json();
+        setMessages((prev) =>
+          prev.map((m, i) =>
+            i === assistantIndex
+              ? {
+                  role: "assistant",
+                  text: data.reply || data.error || "Here are curated matches for you.",
+                  products: data.recommendations || [],
+                  outfitBundle: data.outfitBundle || null,
+                  provider: data.provider,
+                }
+              : m
+          )
+        );
+      }
     } finally {
       setLoading(false);
+    }
+  }
+
+  async function handleAddProduct(p: RecommendedProduct) {
+    const pickedId = variantPick[p.id];
+    const targetVar =
+      p.variants.find((v) => v.id === pickedId) ||
+      p.variants.find((v) => (v.inventory?.quantity ?? 0) - (v.inventory?.reserved ?? 0) > 0) ||
+      p.variants[0];
+    if (targetVar) {
+      await addToCart(targetVar.id, 1);
     }
   }
 
@@ -104,7 +207,7 @@ export function AiStylistDrawer() {
                 TC AI Fashion Stylist
               </h2>
               <p className="text-[10px] text-neutral-400">
-                Real-time catalog & outfit pairing
+                Multi-turn catalog &amp; outfit curation
               </p>
             </div>
           </div>
@@ -119,30 +222,44 @@ export function AiStylistDrawer() {
         </div>
 
         {/* Filter Context Pills */}
-        <div className="flex gap-2 border-b border-neutral-200 bg-[#F7F7F5] px-4 py-2.5 text-xs">
+        <div className="grid grid-cols-3 gap-1.5 border-b border-neutral-200 bg-[#F7F7F5] px-4 py-2.5 text-xs">
           <select
             aria-label="Filter by occasion"
             value={occasion}
             onChange={(e) => setOccasion(e.target.value)}
-            className="flex-1 border border-neutral-300 bg-white px-2 py-1.5 text-[11px]"
+            className="border border-neutral-300 bg-white px-2 py-1.5 text-[11px]"
           >
-            <option value="">Any Occasion</option>
-            <option value="workwear">Workwear / Formal</option>
+            <option value="">Occasion</option>
+            <option value="workwear">Work / Presentation</option>
             <option value="casual">Casual / College</option>
             <option value="streetwear">Streetwear</option>
-            <option value="evening">Evening / Party</option>
-            <option value="winter">Winter Layering</option>
+            <option value="evening">Birthday / Party</option>
+            <option value="wedding">Wedding</option>
+            <option value="summer">Summer</option>
           </select>
           <select
             aria-label="Filter by budget"
             value={budget}
             onChange={(e) => setBudget(e.target.value)}
-            className="flex-1 border border-neutral-300 bg-white px-2 py-1.5 text-[11px]"
+            className="border border-neutral-300 bg-white px-2 py-1.5 text-[11px]"
           >
-            <option value="">Any Budget</option>
+            <option value="">Budget</option>
             <option value="2000">Under ₹2,000</option>
             <option value="3000">Under ₹3,000</option>
             <option value="4500">Under ₹4,500</option>
+          </select>
+          <select
+            aria-label="Filter by size"
+            value={selectedSize}
+            onChange={(e) => setSelectedSize(e.target.value)}
+            className="border border-neutral-300 bg-white px-2 py-1.5 text-[11px]"
+          >
+            <option value="">Any Size</option>
+            {["XS", "S", "M", "L", "XL", "30", "32"].map((sz) => (
+              <option key={sz} value={sz}>
+                Size {sz}
+              </option>
+            ))}
           </select>
         </div>
 
@@ -156,64 +273,125 @@ export function AiStylistDrawer() {
               }`}
             >
               <div
-                className={`max-w-[90%] px-3.5 py-2.5 text-xs leading-relaxed ${
+                className={`max-w-[92%] px-3.5 py-2.5 text-xs leading-relaxed ${
                   m.role === "user"
                     ? "bg-[#0A0A0A] text-[#F5F0E6]"
                     : "bg-[#F5F0E6] text-[#0A0A0A]"
                 }`}
               >
-                {m.text}
+                {m.text || (loading && m.role === "assistant" ? "..." : "")}
               </div>
 
               {m.products && m.products.length > 0 && (
                 <div className="mt-2.5 grid w-full grid-cols-2 gap-2.5">
-                  {m.products.map((p) => (
-                    <div
-                      key={p.id}
-                      className="border border-neutral-200 bg-white p-2 text-[11px]"
-                    >
-                      <Link
-                        href={`/product/${p.slug}`}
-                        onClick={() => setIsStylistOpen(false)}
-                        className="block aspect-[3/4] overflow-hidden bg-[#F7F7F5]"
+                  {m.products.map((p) => {
+                    const inStockVars = p.variants.filter(
+                      (v) => (v.inventory?.quantity ?? 0) - (v.inventory?.reserved ?? 0) > 0
+                    );
+                    const wishlisted = wishlistIds.includes(p.id);
+                    return (
+                      <div
+                        key={p.id}
+                        className="border border-neutral-200 bg-white p-2 text-[11px] space-y-1.5"
                       >
-                        <img
-                          src={p.images[0]?.url || "/images/prod-burgundy-sweatshirt.jpg"}
-                          alt={p.title}
-                          loading="lazy"
-                          className="h-full w-full object-cover"
-                        />
-                      </Link>
-                      <Link
-                        href={`/product/${p.slug}`}
-                        onClick={() => setIsStylistOpen(false)}
-                        className="mt-1.5 block font-semibold line-clamp-1 hover:underline"
-                      >
-                        {p.title}
-                      </Link>
-                      <div className="mt-1 flex items-center justify-between">
-                        <span className="font-bold">{formatPrice(p.basePrice)}</span>
-                        {p.variants[0] && (
+                        <div className="relative">
+                          <Link
+                            href={`/product/${p.slug}`}
+                            onClick={() => {
+                              trackEvent("AI_REC_CLICK", { productId: p.id, metadata: { source: "drawer" } });
+                              setIsStylistOpen(false);
+                            }}
+                            className="block aspect-[3/4] overflow-hidden bg-[#F7F7F5]"
+                          >
+                            <img
+                              src={p.images[0]?.url || "/images/prod-burgundy-sweatshirt.jpg"}
+                              alt={p.title}
+                              loading="lazy"
+                              className="h-full w-full object-cover"
+                            />
+                          </Link>
                           <button
                             type="button"
-                            onClick={() => addToCart(p.variants[0].id, 1)}
-                            className="inline-flex items-center gap-1 bg-[#0A0A0A] px-2 py-1 text-[10px] font-bold text-[#F5F0E6] uppercase"
+                            aria-label="Toggle wishlist"
+                            onClick={() => toggleWishlist(p.id)}
+                            className="absolute top-1.5 right-1.5 bg-white/90 p-1"
                           >
-                            <ShoppingBag className="h-3 w-3" /> Add
+                            <Heart
+                              className={`h-3.5 w-3.5 ${
+                                wishlisted ? "fill-[#E50010] text-[#E50010]" : "text-[#0A0A0A]"
+                              }`}
+                            />
                           </button>
+                        </div>
+                        <Link
+                          href={`/product/${p.slug}`}
+                          onClick={() => setIsStylistOpen(false)}
+                          className="block font-semibold line-clamp-1 hover:underline"
+                        >
+                          {p.title}
+                        </Link>
+                        <div className="flex items-center justify-between text-[10px] text-neutral-500">
+                          <span className="font-bold text-[#0A0A0A]">
+                            {formatPrice(p.basePrice)}
+                          </span>
+                          <span>
+                            {p.availableStock && p.availableStock > 0 ? "In stock" : "Available"}
+                          </span>
+                        </div>
+                        {inStockVars.length > 0 && (
+                          <select
+                            aria-label={`Select size for ${p.title}`}
+                            value={variantPick[p.id] || inStockVars[0].id}
+                            onChange={(e) =>
+                              setVariantPick((prev) => ({ ...prev, [p.id]: e.target.value }))
+                            }
+                            className="w-full border border-neutral-300 px-1.5 py-1 text-[10px]"
+                          >
+                            {inStockVars.map((v) => (
+                              <option key={v.id} value={v.id}>
+                                {v.color.name} / {v.size.code}
+                              </option>
+                            ))}
+                          </select>
                         )}
+                        <button
+                          type="button"
+                          onClick={() => handleAddProduct(p)}
+                          className="flex w-full items-center justify-center gap-1 bg-[#0A0A0A] py-1.5 text-[10px] font-bold text-[#F5F0E6] uppercase"
+                        >
+                          <ShoppingBag className="h-3 w-3" /> Add to Bag
+                        </button>
                       </div>
-                    </div>
-                  ))}
+                    );
+                  })}
+                </div>
+              )}
+
+              {m.outfitBundle && m.outfitBundle.items.length >= 2 && (
+                <div className="mt-2 w-full border border-[#0A0A0A] bg-[#F7F7F5] p-2.5 text-[11px] flex items-center justify-between">
+                  <div>
+                    <p className="font-bold uppercase">
+                      Complete {m.outfitBundle.items.length}-Piece Look
+                    </p>
+                    <p className="text-neutral-600">
+                      Bundle Total: {formatPrice(m.outfitBundle.totalPrice)}
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={async () => {
+                      for (const item of m.outfitBundle!.items) {
+                        await handleAddProduct(item);
+                      }
+                    }}
+                    className="bg-[#0A0A0A] px-2.5 py-1.5 text-[10px] font-bold text-[#F5F0E6] uppercase"
+                  >
+                    Add Look
+                  </button>
                 </div>
               )}
             </div>
           ))}
-          {loading && (
-            <p className="text-xs text-neutral-500 italic">
-              Stylist is curating in-stock combinations...
-            </p>
-          )}
         </div>
 
         {/* Quick Prompts */}
@@ -242,7 +420,7 @@ export function AiStylistDrawer() {
             type="text"
             value={input}
             onChange={(e) => setInput(e.target.value)}
-            placeholder="Ask for outfits, sizes, or budget..."
+            placeholder="Ask follow-ups, sizes, matching trousers..."
             className="flex-1 border border-neutral-300 px-3 py-2 text-xs outline-none focus:border-[#0A0A0A]"
           />
           <button

@@ -424,6 +424,166 @@ async function run() {
   assert.ok((auditRes.json.logs as unknown[]).length >= 3);
   console.log("✔ 8. Admin Analytics, Experiments, Jobs, Stores, Tickets, CSV, and Audit Trail verified");
 
+  // 9. Priority 1-9 Upgrades: Stylist Multi-Turn/Stream/Size, Visual Search Magic Bytes & Reindex,
+  //    Loyalty Voucher & Refund Reversal, Personalization Opt-Out & Clear History, AI Config & BI Metrics
+  const badStylist = await customerJar.req("/api/ai/stylist", {
+    method: "POST",
+    body: JSON.stringify({ message: "   " }),
+  });
+  assert.equal(badStylist.status, 400);
+
+  const followUpStylist = await customerJar.req("/api/ai/stylist", {
+    method: "POST",
+    body: JSON.stringify({
+      message: "Suggest formal outfits in size M within 4500",
+      history: [{ role: "user", text: "Looking for college presentation wear" }],
+      selectedSize: "M",
+      selectedProductId: barcodeProd.id,
+    }),
+  });
+  assert.equal(followUpStylist.status, 200);
+  assert.ok(followUpStylist.json.outfitBundle);
+
+  // Verify SSE streaming endpoint
+  const streamRes = await fetch(`${BASE}/api/ai/stylist?stream=1`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json", Accept: "text/event-stream" },
+    body: JSON.stringify({ message: "Minimal streetwear", stream: true }),
+  });
+  assert.equal(streamRes.status, 200);
+  const streamText = await streamRes.text();
+  assert.ok(streamText.includes('"type":"done"'), "Expected SSE done payload");
+
+  // Invalid MIME upload rejection for visual search
+  const badFd = new FormData();
+  badFd.append("file", new Blob(["not-an-image"], { type: "text/plain" }), "bad.txt");
+  const badVis = await fetch(`${BASE}/api/ai/visual-search`, { method: "POST", body: badFd });
+  assert.equal(badVis.status, 400);
+
+  // Corrupted magic bytes PNG rejected cleanly
+  const corruptFd = new FormData();
+  corruptFd.append("file", new Blob(["fakebytes1234"], { type: "image/png" }), "fake.png");
+  const corruptVis = await fetch(`${BASE}/api/ai/visual-search`, { method: "POST", body: corruptFd });
+  assert.equal(corruptVis.status, 400);
+
+  // Valid PNG header passes visual search & includes similarityPercent
+  const pngHeader = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00, 0x00]);
+  const validFd = new FormData();
+  validFd.append("file", new Blob([pngHeader], { type: "image/png" }), "blazer-ivory.png");
+  validFd.append("dominantHex", "#F5F0E6");
+  validFd.append("gender", "WOMEN");
+  const validVis = await fetch(`${BASE}/api/ai/visual-search`, { method: "POST", body: validFd });
+  assert.equal(validVis.status, 200);
+  const validVisJson = await validVis.json();
+  assert.ok((validVisJson.matches as Array<{ similarityPercent: number }>)[0]?.similarityPercent >= 45);
+
+  // Loyalty Voucher exchange + Refund Reversal check
+  const voucherCreate = await customerJar.req("/api/loyalty/vouchers", {
+    method: "POST",
+    body: JSON.stringify({ pointsCost: 150 }),
+  });
+  assert.equal(voucherCreate.status, 201);
+  const voucherCode = (voucherCreate.json.voucher as { code: string }).code;
+  assert.ok(voucherCode.startsWith("TC-VOUCH-"));
+
+  // Admin cancels the earlier Click & Collect order -> earned/redeemed points must revert idempotently
+  const loyBeforeCancel = await customerJar.req("/api/loyalty");
+  const ptsBeforeCancel = (loyBeforeCancel.json.account as { pointsBalance: number }).pointsBalance;
+  const cancelOrd = await adminJar.req(`/api/admin/orders/${createdOrder.id}`, {
+    method: "PATCH",
+    body: JSON.stringify({ status: "CANCELLED" }),
+  });
+  assert.equal(cancelOrd.status, 200);
+  const loyAfterCancel = await customerJar.req("/api/loyalty");
+  const afterTxs = (loyAfterCancel.json.account as {
+    pointsBalance: number;
+    transactions: Array<{ type: string }>;
+  });
+  assert.ok(
+    afterTxs.transactions.some((t) => t.type === "REFUND_REVERSAL" || t.type === "REDEEM_RESTORE"),
+    `Expected loyalty reversal/restore ledger entry, got balance ${ptsBeforeCancel} -> ${afterTxs.pointsBalance}`
+  );
+
+  // Personalization opt-out, preference save, and history clear
+  const prefOff = await customerJar.req("/api/account/preferences", {
+    method: "PATCH",
+    body: JSON.stringify({
+      personalizationEnabled: false,
+      preferredCategories: ["women"],
+      preferredColors: ["Ivory"],
+      preferredSizes: ["M"],
+    }),
+  });
+  assert.equal(prefOff.status, 200);
+  const recWhenOff = await customerJar.req("/api/ai/recommendations");
+  assert.equal(recWhenOff.json.personalized, false);
+
+  await customerJar.req("/api/account/preferences", {
+    method: "PATCH",
+    body: JSON.stringify({ personalizationEnabled: true, preferredCategories: ["women"] }),
+  });
+  const recClear = await customerJar.req("/api/account/preferences", { method: "DELETE" });
+  assert.equal(recClear.status, 200);
+
+  // Notification unsubscribe flow
+  const badUnsub = await customerJar.req("/api/notifications/unsubscribe", {
+    method: "POST",
+    body: JSON.stringify({ token: "tampered.sig" }),
+  });
+  assert.equal(badUnsub.status, 400);
+  const goodUnsub = await customerJar.req("/api/notifications/unsubscribe", {
+    method: "POST",
+    body: JSON.stringify({}),
+  });
+  assert.equal(goodUnsub.status, 200);
+
+  // Admin AI Config, Reindexing, Loyalty Config, Campaigns & BI Metrics
+  const reindexRes = await adminJar.req("/api/admin/ai-config", {
+    method: "POST",
+    body: JSON.stringify({ action: "REINDEX_VISUAL" }),
+  });
+  assert.equal(reindexRes.status, 200);
+  assert.ok((reindexRes.json.indexedCount as number) >= 12);
+
+  // Disable AI -> verify 503 guard -> Re-enable AI
+  const disableAi = await adminJar.req("/api/admin/ai-config", {
+    method: "PATCH",
+    body: JSON.stringify({ aiEnabled: false }),
+  });
+  assert.equal(disableAi.status, 200);
+  const disabledStylist = await customerJar.req("/api/ai/stylist", {
+    method: "POST",
+    body: JSON.stringify({ message: "Casual hoodie" }),
+  });
+  assert.equal(disabledStylist.status, 503);
+  await adminJar.req("/api/admin/ai-config", {
+    method: "PATCH",
+    body: JSON.stringify({ aiEnabled: true }),
+  });
+
+  const loyCfgPatch = await adminJar.req("/api/admin/loyalty/config", {
+    method: "PATCH",
+    body: JSON.stringify({ pointsPerRupeeDivisor: 20, referralRewardPoints: 250 }),
+  });
+  assert.equal(loyCfgPatch.status, 200);
+
+  const campCreate = await adminJar.req("/api/admin/campaigns", {
+    method: "POST",
+    body: JSON.stringify({
+      title: "Studio Campaign Check",
+      subject: "Fresh Arrivals Notice",
+      bodyHtml: "Explore latest curated staples.",
+      targetSegment: "ALL",
+      sendNow: true,
+    }),
+  });
+  assert.equal(campCreate.status, 201);
+
+  const adminBi = await adminJar.req("/api/admin/analytics");
+  assert.equal(adminBi.status, 200);
+  assert.ok(adminBi.json.biMetrics);
+  console.log("✔ 9. Stylist Stream/Follow-Up, Visual Magic-Bytes/Reindex, Loyalty Reversal/Vouchers, Prefs, Unsub, AI Config & BI verified");
+
   console.log("\nALL ADVANCED E2E TESTS PASSED!");
 }
 

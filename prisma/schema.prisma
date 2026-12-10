@@ -85,13 +85,15 @@ model User {
   verificationExpires DateTime?
   resetToken          String?   @unique
   resetExpires        DateTime?
-  birthMonthDay       String?
-  fitProfileJson      String?
-  fitConsentAt        DateTime?
-  analyticsConsent    Boolean   @default(true)
-  isActive            Boolean   @default(true)
-  createdAt           DateTime  @default(now())
-  updatedAt           DateTime  @updatedAt
+  birthMonthDay          String?
+  fitProfileJson         String?
+  fitConsentAt           DateTime?
+  preferencesJson        String?
+  personalizationEnabled Boolean   @default(true)
+  analyticsConsent       Boolean   @default(true)
+  isActive               Boolean   @default(true)
+  createdAt              DateTime  @default(now())
+  updatedAt              DateTime  @updatedAt
 
   adminProfile           AdminProfile?
   addresses              Address[]
@@ -113,6 +115,7 @@ model User {
   auditLogs              AdminAuditLog[]
   analyticsEvents        AnalyticsEvent[]
   giftCardsPurchased     GiftCard[]
+  rewardVouchers         RewardVoucher[]
 
   @@index([email])
   @@index([role])
@@ -162,8 +165,10 @@ model Product {
   fitNote         String?
   modelInfo       String?
   measurementJson String?
-  occasionTags    String?
-  basePrice       Int
+  occasionTags          String?
+  visualAttributesJson  String?
+  visualIndexedAt       DateTime?
+  basePrice             Int
   compareAtPrice  Int?
   discountPercent Int      @default(0)
   categoryId      String
@@ -577,13 +582,14 @@ model LoyaltyAccount {
 }
 
 model LoyaltyTransaction {
-  id          String   @id @default(cuid())
+  id          String    @id @default(cuid())
   accountId   String
   type        String
   points      Int
   description String
-  referenceId String?  @unique
-  createdAt   DateTime @default(now())
+  referenceId String?   @unique
+  expiresAt   DateTime?
+  createdAt   DateTime  @default(now())
 
   account LoyaltyAccount @relation(fields: [accountId], references: [id], onDelete: Cascade)
 
@@ -682,6 +688,7 @@ model InAppNotification {
   message   String
   type      String   @default("INFO")
   link      String?
+  dedupeKey String?  @unique
   isRead    Boolean  @default(false)
   createdAt DateTime @default(now())
 
@@ -898,4 +905,74 @@ model BackgroundJob {
   createdAt      DateTime  @default(now())
 
   @@index([status, scheduledFor])
+}
+
+model SystemSetting {
+  key                     String   @id @default("default")
+  aiEnabled               Boolean  @default(true)
+  visualSearchEnabled     Boolean  @default(true)
+  personalizationEnabled  Boolean  @default(true)
+  aiProvider              String   @default("GEMINI")
+  aiModel                 String   @default("gemini-2.5-flash")
+  stylistRateLimitPerMin  Int      @default(25)
+  visualRateLimitPerMin   Int      @default(15)
+  updatedAt               DateTime @updatedAt
+}
+
+model LoyaltyConfig {
+  key                   String   @id @default("default")
+  pointsPerRupeeDivisor Int      @default(20)
+  rupeePerPoint         Float    @default(1.0)
+  pointsExpiryDays      Int      @default(365)
+  welcomeBonusPoints    Int      @default(100)
+  referralRewardPoints  Int      @default(250)
+  tiersJson             String
+  updatedAt             DateTime @updatedAt
+}
+
+model RewardVoucher {
+  id             String    @id @default(cuid())
+  userId         String
+  code           String    @unique
+  pointsCost     Int
+  discountAmount Int
+  minOrderAmount Int       @default(0)
+  isUsed         Boolean   @default(false)
+  usedOrderId    String?
+  expiresAt      DateTime?
+  createdAt      DateTime  @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, isUsed])
+}
+
+model AiUsageLog {
+  id           String   @id @default(cuid())
+  userId       String?
+  feature      String
+  provider     String
+  model        String
+  latencyMs    Int      @default(0)
+  success      Boolean  @default(true)
+  errorMessage String?
+  resultsCount Int      @default(0)
+  createdAt    DateTime @default(now())
+
+  @@index([feature, createdAt])
+}
+
+model ScheduledCampaign {
+  id             String    @id @default(cuid())
+  title          String
+  subject        String
+  bodyHtml       String
+  targetSegment  String    @default("ALL")
+  channel        String    @default("BOTH")
+  status         String    @default("SCHEDULED")
+  scheduledFor   DateTime  @default(now())
+  sentAt         DateTime?
+  deliveredCount Int       @default(0)
+  failedCount    Int       @default(0)
+  createdAt      DateTime  @default(now())
 }

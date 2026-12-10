@@ -2,12 +2,20 @@
 
 import React, { useEffect, useState } from "react";
 import Link from "next/link";
-import { Award, Copy, Gift, Sparkles, Ticket, Users } from "lucide-react";
+import { Award, Copy, Gift, Share2, Sparkles, Ticket, Users } from "lucide-react";
 import { useStore } from "@/context/StoreContext";
+import { formatPrice } from "@/lib/currency";
+
+interface TierRule {
+  name: "BRONZE" | "SILVER" | "GOLD" | "OBSIDIAN";
+  minLifetime: number;
+  multiplier: number;
+  perks: string[];
+}
 
 interface LoyaltyAccountData {
   id: string;
-  tier: "ARCHIVE" | "SILVER" | "OBSIDIAN";
+  tier: "BRONZE" | "SILVER" | "GOLD" | "OBSIDIAN";
   pointsBalance: number;
   lifetimePoints: number;
   referralCode: string;
@@ -17,19 +25,27 @@ interface LoyaltyAccountData {
     type: string;
     points: number;
     description: string;
+    expiresAt?: string | null;
     createdAt: string;
   }>;
+}
+
+interface VoucherItem {
+  id: string;
+  code: string;
+  pointsCost: number;
+  discountAmount: number;
+  minOrderAmount: number;
+  isUsed: boolean;
+  expiresAt: string | null;
 }
 
 export default function MembershipPage() {
   const { user, showToast } = useStore();
   const [account, setAccount] = useState<LoyaltyAccountData | null>(null);
-  const [tierConfig, setTierConfig] = useState<{
-    SILVER_MIN: number;
-    OBSIDIAN_MIN: number;
-    INR_PER_POINT: number;
-    BIRTHDAY_BONUS: Record<string, number>;
-  } | null>(null);
+  const [tiers, setTiers] = useState<TierRule[]>([]);
+  const [rupeePerPoint, setRupeePerPoint] = useState(1);
+  const [vouchers, setVouchers] = useState<VoucherItem[]>([]);
   const [referrals, setReferrals] = useState<
     Array<{ id: string; status: string; rewardPoints: number; createdAt: string }>
   >([]);
@@ -43,7 +59,9 @@ export default function MembershipPage() {
     if (res.ok) {
       const data = await res.json();
       setAccount(data.account || null);
-      setTierConfig(data.tierConfig || null);
+      setTiers(Array.isArray(data.tierConfig) ? data.tierConfig : []);
+      if (data.config?.rupeePerPoint) setRupeePerPoint(data.config.rupeePerPoint);
+      setVouchers(data.vouchers || []);
       setReferrals(data.referrals || []);
       if (data.birthMonthDay) setBirthMonthDay(data.birthMonthDay);
     }
@@ -58,7 +76,9 @@ export default function MembershipPage() {
         if (!active) return;
         if (data) {
           setAccount(data.account || null);
-          setTierConfig(data.tierConfig || null);
+          setTiers(Array.isArray(data.tierConfig) ? data.tierConfig : []);
+          if (data.config?.rupeePerPoint) setRupeePerPoint(data.config.rupeePerPoint);
+          setVouchers(data.vouchers || []);
           setReferrals(data.referrals || []);
           if (data.birthMonthDay) setBirthMonthDay(data.birthMonthDay);
         }
@@ -116,12 +136,44 @@ export default function MembershipPage() {
     }
   }
 
-  const nextTier =
-    account?.tier === "ARCHIVE"
-      ? { name: "SILVER", target: tierConfig?.SILVER_MIN ?? 500 }
-      : account?.tier === "SILVER"
-        ? { name: "OBSIDIAN", target: tierConfig?.OBSIDIAN_MIN ?? 1500 }
-        : null;
+  async function handleRedeemVoucher(pointsCost: number) {
+    setSubmitting(true);
+    try {
+      const res = await fetch("/api/loyalty/vouchers", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ pointsCost }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        showToast(data.error || "Could not generate voucher", "error");
+      } else {
+        showToast(data.message || "Voucher ready!", "success");
+        await refreshLoyalty();
+      }
+    } finally {
+      setSubmitting(false);
+    }
+  }
+
+  const orderedTiers =
+    tiers.length > 0
+      ? [...tiers].sort((a, b) => a.minLifetime - b.minLifetime)
+      : [
+          { name: "BRONZE" as const, minLifetime: 0, multiplier: 1, perks: ["Earn 1 pt per ₹20"] },
+          { name: "SILVER" as const, minLifetime: 500, multiplier: 1.25, perks: ["1.25× points", "Free gift wrap"] },
+          { name: "GOLD" as const, minLifetime: 1500, multiplier: 1.5, perks: ["1.5× points", "Priority returns"] },
+          { name: "OBSIDIAN" as const, minLifetime: 3500, multiplier: 2, perks: ["2× points", "Express shipping"] },
+        ];
+
+  const nextTier = account
+    ? orderedTiers.find((t) => t.minLifetime > account.lifetimePoints) || null
+    : null;
+  const progressPercent = account
+    ? nextTier
+      ? Math.min(100, Math.round((account.lifetimePoints / Math.max(1, nextTier.minLifetime)) * 100))
+      : 100
+    : 0;
 
   return (
     <div className="mx-auto max-w-[1440px] px-4 py-10 sm:px-6 lg:px-8">
@@ -137,11 +189,11 @@ export default function MembershipPage() {
               Loyalty &amp; Membership
             </h1>
             <p className="mt-2 max-w-xl text-sm text-neutral-300">
-              Earn points on every order, redeem directly at checkout (1 pt = ₹{tierConfig?.INR_PER_POINT ?? 1}), unlock free express shipping in Silver &amp; Obsidian, and collect birthday bonus drops.
+              Earn tiered points on verified purchases, redeem at checkout (1 pt = ₹{rupeePerPoint}), convert points into checkout vouchers, and unlock birthday &amp; referral drops.
             </p>
           </div>
           {account && (
-            <div className="border border-neutral-700 bg-neutral-900 p-5 min-w-[260px]">
+            <div className="border border-neutral-700 bg-neutral-900 p-5 min-w-[280px]">
               <span className="text-[10px] font-bold tracking-[0.2em] text-neutral-400 uppercase">
                 Current Tier
               </span>
@@ -152,50 +204,48 @@ export default function MembershipPage() {
                 <span className="text-xs text-neutral-400">Available Points</span>
                 <span className="text-xl font-bold">{account.pointsBalance} pts</span>
               </div>
-              {nextTier && (
+              <div className="mt-2 h-1.5 w-full bg-neutral-800">
+                <div
+                  className="h-1.5 bg-[#F5F0E6] transition-all"
+                  style={{ width: `${progressPercent}%` }}
+                />
+              </div>
+              {nextTier ? (
                 <p className="mt-1.5 text-[11px] text-neutral-400">
-                  {Math.max(0, nextTier.target - account.lifetimePoints)} lifetime pts to{" "}
-                  {nextTier.name}
+                  {Math.max(0, nextTier.minLifetime - account.lifetimePoints)} lifetime pts to{" "}
+                  {nextTier.name} ({progressPercent}%)
                 </p>
+              ) : (
+                <p className="mt-1.5 text-[11px] text-emerald-400">Top Obsidian Tier Reached</p>
               )}
             </div>
           )}
         </div>
       </div>
 
-      {/* Tier Matrix */}
-      <div className="mt-8 grid grid-cols-1 gap-5 md:grid-cols-3">
-        {[
-          {
-            tier: "ARCHIVE",
-            threshold: "0 Lifetime Pts",
-            perks: "1 pt per ₹50 spent • Early lookbook access • 100 pt Birthday bonus",
-          },
-          {
-            tier: "SILVER",
-            threshold: "500+ Lifetime Pts",
-            perks: "Member vouchers • Priority restock alerts • 250 pt Birthday bonus",
-          },
-          {
-            tier: "OBSIDIAN",
-            threshold: "1,500+ Lifetime Pts",
-            perks: "Private studio styling • First access to Archive drops • 500 pt Birthday bonus",
-          },
-        ].map((t) => (
+      {/* Configurable Tier Matrix */}
+      <div className="mt-8 grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
+        {orderedTiers.map((t) => (
           <div
-            key={t.tier}
+            key={t.name}
             className={`border p-5 ${
-              account?.tier === t.tier
+              account?.tier === t.name
                 ? "border-[#0A0A0A] bg-[#F5F0E6]/45"
                 : "border-neutral-200 bg-white"
             }`}
           >
             <div className="flex items-center justify-between">
-              <span className="text-sm font-bold tracking-wider uppercase">{t.tier}</span>
+              <span className="text-sm font-bold tracking-wider uppercase">{t.name}</span>
               <Award className="h-4 w-4 text-[#0A0A0A]" />
             </div>
-            <p className="mt-1 text-xs font-semibold text-neutral-500">{t.threshold}</p>
-            <p className="mt-3 text-xs leading-relaxed text-neutral-700">{t.perks}</p>
+            <p className="mt-1 text-xs font-semibold text-neutral-500">
+              {t.minLifetime}+ Lifetime Pts &bull; {t.multiplier}× Earn
+            </p>
+            <ul className="mt-3 space-y-1 text-xs text-neutral-700">
+              {t.perks.map((perk) => (
+                <li key={perk}>&bull; {perk}</li>
+              ))}
+            </ul>
           </div>
         ))}
       </div>
@@ -203,11 +253,11 @@ export default function MembershipPage() {
       {!user && !loading ? (
         <div className="mt-10 border border-neutral-200 bg-[#F7F7F5] p-8 text-center space-y-4">
           <p className="text-sm font-bold uppercase">
-            Sign in to access your Loyalty Points, Referral Code &amp; Birthday Rewards
+            Sign in to access your Loyalty Points, Reward Vouchers, Referral Link &amp; Birthday Rewards
           </p>
           <p className="text-xs text-neutral-600 max-w-md mx-auto">
             Demo Shopper Account: <code className="font-mono">aanya@thriftculture.in</code> /{" "}
-            <code className="font-mono">Customer@2026</code> (SILVER tier, 650 pts).
+            <code className="font-mono">Customer@2026</code>
           </p>
           <Link
             href="/account"
@@ -218,8 +268,66 @@ export default function MembershipPage() {
         </div>
       ) : account ? (
         <div className="mt-10 grid grid-cols-1 gap-8 lg:grid-cols-12">
-          {/* Left: Referrals & Birthday */}
+          {/* Left: Vouchers, Referrals & Birthday */}
           <div className="lg:col-span-5 space-y-6">
+            {/* Reward Vouchers Exchange */}
+            <div className="border border-neutral-200 bg-white p-6 space-y-4">
+              <div className="flex items-center gap-2">
+                <Ticket className="h-4 w-4" />
+                <h2 className="text-xs font-bold tracking-[0.16em] uppercase">
+                  Redeem Points For Checkout Vouchers
+                </h2>
+              </div>
+              <div className="grid grid-cols-3 gap-2">
+                {[250, 500, 1000].map((cost) => (
+                  <button
+                    key={cost}
+                    type="button"
+                    disabled={submitting || account.pointsBalance < cost}
+                    onClick={() => handleRedeemVoucher(cost)}
+                    className="border border-[#0A0A0A] p-2.5 text-center text-xs hover:bg-[#0A0A0A] hover:text-[#F5F0E6] disabled:opacity-40 transition"
+                  >
+                    <span className="block font-bold">{cost} pts</span>
+                    <span className="text-[10px]">
+                      {formatPrice(Math.round(cost * rupeePerPoint))} Off
+                    </span>
+                  </button>
+                ))}
+              </div>
+              {vouchers.length > 0 && (
+                <div className="divide-y divide-neutral-200 border-t pt-2 text-xs">
+                  {vouchers.slice(0, 4).map((v) => (
+                    <div key={v.id} className="flex items-center justify-between py-2">
+                      <div>
+                        <span className="font-mono font-bold">{v.code}</span>
+                        <p className="text-[10px] text-neutral-500">
+                          {formatPrice(v.discountAmount)} off (Min{" "}
+                          {formatPrice(v.minOrderAmount)})
+                        </p>
+                      </div>
+                      {v.isUsed ? (
+                        <span className="text-[10px] font-semibold text-neutral-400 uppercase">
+                          Used
+                        </span>
+                      ) : (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            navigator.clipboard?.writeText(v.code);
+                            showToast(`Copied voucher ${v.code} for checkout`, "success");
+                          }}
+                          className="text-[10px] font-bold underline uppercase"
+                        >
+                          Copy Code
+                        </button>
+                      )}
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+
+            {/* Referral Program */}
             <div className="border border-neutral-200 bg-white p-6 space-y-4">
               <div className="flex items-center gap-2">
                 <Users className="h-4 w-4" />
@@ -228,20 +336,33 @@ export default function MembershipPage() {
                 </h2>
               </div>
               <p className="text-xs text-neutral-600">
-                Share your code with friends. When their first order completes, you both earn 250 bonus points!
+                Share your code or referral link with friends. Once their first order payment is verified, you earn 250 bonus points!
               </p>
               <div className="flex items-center justify-between border border-dashed border-[#0A0A0A] bg-[#F5F0E6]/40 px-4 py-3">
                 <span className="font-mono text-sm font-bold">{account.referralCode}</span>
-                <button
-                  type="button"
-                  onClick={() => {
-                    navigator.clipboard?.writeText(account.referralCode);
-                    showToast("Referral code copied!", "success");
-                  }}
-                  className="inline-flex items-center gap-1 text-xs font-bold uppercase hover:underline"
-                >
-                  <Copy className="h-3.5 w-3.5" /> Copy
-                </button>
+                <div className="flex items-center gap-3">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      navigator.clipboard?.writeText(account.referralCode);
+                      showToast("Referral code copied!", "success");
+                    }}
+                    className="inline-flex items-center gap-1 text-xs font-bold uppercase hover:underline"
+                  >
+                    <Copy className="h-3.5 w-3.5" /> Code
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const shareUrl = `${window.location.origin}/register?ref=${account.referralCode}`;
+                      navigator.clipboard?.writeText(shareUrl);
+                      showToast("Shareable referral link copied!", "success");
+                    }}
+                    className="inline-flex items-center gap-1 text-xs font-bold uppercase hover:underline"
+                  >
+                    <Share2 className="h-3.5 w-3.5" /> Share Link
+                  </button>
+                </div>
               </div>
 
               <form onSubmit={handleApplyReferral} className="pt-2 border-t border-neutral-200 space-y-2">
@@ -267,11 +388,12 @@ export default function MembershipPage() {
               </form>
               {referrals.length > 0 && (
                 <p className="text-[11px] text-neutral-500">
-                  Active Referrals Invited: <strong>{referrals.length}</strong>
+                  Successful / Pending Referrals: <strong>{referrals.length}</strong>
                 </p>
               )}
             </div>
 
+            {/* Birthday Bonus */}
             <form
               onSubmit={handleClaimBirthday}
               className="border border-neutral-200 bg-white p-6 space-y-3"
@@ -283,7 +405,7 @@ export default function MembershipPage() {
                 </h2>
               </div>
               <p className="text-xs text-neutral-600">
-                Save your birth month &amp; day (`MM-DD`) to claim your tier&apos;s annual birthday reward during your birth month.
+                Save your birth month &amp; day (`MM-DD`) to claim your annual birthday reward drop.
               </p>
               <div className="flex gap-2">
                 <input
@@ -334,8 +456,10 @@ export default function MembershipPage() {
                     <div>
                       <p className="font-semibold text-[#0A0A0A]">{tx.description}</p>
                       <p className="text-[11px] text-neutral-400">
-                        {tx.type} &bull;{" "}
-                        {new Date(tx.createdAt).toLocaleDateString("en-IN")}
+                        {tx.type} &bull; {new Date(tx.createdAt).toLocaleDateString("en-IN")}
+                        {tx.expiresAt
+                          ? ` • Expires ${new Date(tx.expiresAt).toLocaleDateString("en-IN")}`
+                          : ""}
                       </p>
                     </div>
                     <span

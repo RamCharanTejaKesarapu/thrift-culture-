@@ -12,13 +12,18 @@ export async function GET(request: Request) {
     const cookieStore = await cookies();
     const sessionId = cookieStore.get(CART_COOKIE)?.value || null;
 
-    const products = await getPersonalizedRecommendations({
+    const result = await getPersonalizedRecommendations({
       userId: user?.id ?? null,
       sessionId,
       limit,
     });
 
-    return NextResponse.json({ products });
+    return NextResponse.json({
+      personalized: result.personalized,
+      preferences: result.preferences,
+      products: result.products,
+      sections: result.sections,
+    });
   } catch (err) {
     return handleApiError(err);
   }

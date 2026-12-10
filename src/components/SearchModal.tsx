@@ -12,6 +12,7 @@ interface QuickHit {
   title: string;
   slug: string;
   basePrice: number;
+  similarityPercent?: number;
   images: { url: string }[];
 }
 
@@ -139,6 +140,7 @@ export function SearchModal() {
       const fd = new FormData();
       fd.append("file", file);
       fd.append("dominantHex", avgHex);
+      trackEvent("VISUAL_SEARCH_QUERY", { query: avgHex });
       const res = await fetch("/api/ai/visual-search", {
         method: "POST",
         body: fd,
@@ -154,6 +156,7 @@ export function SearchModal() {
   async function handleColorOnlyVisualSearch(hex: string) {
     setDominantHex(hex);
     setLoading(true);
+    trackEvent("VISUAL_SEARCH_QUERY", { query: hex });
     try {
       const res = await fetch("/api/ai/visual-search", {
         method: "POST",
@@ -367,7 +370,17 @@ export function SearchModal() {
                   Upload Garment Photo
                   <input
                     type="file"
+                    accept="image/jpeg,image/png,image/webp,image/gif"
+                    onChange={handleVisualFile}
+                    className="hidden"
+                  />
+                </label>
+                <label className="cursor-pointer border border-[#0A0A0A] bg-white px-4 py-2.5 text-xs font-bold tracking-wider text-[#0A0A0A] uppercase">
+                  Use Camera
+                  <input
+                    type="file"
                     accept="image/*"
+                    capture="environment"
                     onChange={handleVisualFile}
                     className="hidden"
                   />
@@ -417,9 +430,14 @@ export function SearchModal() {
                         <p className="mt-1.5 text-xs font-medium line-clamp-1">
                           {item.title}
                         </p>
-                        <p className="text-xs font-bold">
-                          {formatPrice(item.basePrice)}
-                        </p>
+                        <div className="flex items-center justify-between text-xs font-bold">
+                          <span>{formatPrice(item.basePrice)}</span>
+                          {item.similarityPercent && (
+                            <span className="text-[10px] text-emerald-700">
+                              {item.similarityPercent}%
+                            </span>
+                          )}
+                        </div>
                       </Link>
                     ))}
                   </div>

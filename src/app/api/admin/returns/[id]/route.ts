@@ -3,6 +3,7 @@ import { prisma } from "@/lib/prisma";
 import { requireAdmin, verifySameOrigin } from "@/lib/auth";
 import { apiError, handleApiError } from "@/lib/api-utils";
 import { initiateGatewayRefund } from "@/lib/payment";
+import { reverseOrderLoyaltyTx } from "@/lib/loyalty";
 import { sendOrderStatusEmail } from "@/lib/email";
 
 export async function PATCH(
@@ -70,6 +71,12 @@ export async function PATCH(
             });
           }
         }
+        await reverseOrderLoyaltyTx(tx, {
+          userId: reqRecord.userId,
+          orderId: reqRecord.orderId,
+          orderNumber: reqRecord.order.orderNumber,
+          reason: "Return refunded",
+        });
       });
 
       await sendOrderStatusEmail({

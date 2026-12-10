@@ -57,6 +57,23 @@ interface AnalyticsPayload {
     updatedAt: string;
   }>;
   topSearches: Array<{ query: string; count: number }>;
+  biMetrics?: {
+    aiStylistUsage: number;
+    aiRecClicks: number;
+    aiAssistedPurchases: number;
+    visualSearchRequests: number;
+    visualSearchConversions: number;
+    avgAiLatencyMs: number;
+    aiErrorCount: number;
+    loyaltyPointsEarned: number;
+    loyaltyPointsRedeemed: number;
+    tierDistribution: Record<string, number>;
+    referralsTotal: number;
+    referralsCredited: number;
+    referralConversionRate: number;
+    feedEngagement: number;
+    wishlistNotifConversions: number;
+  };
 }
 
 interface ExperimentItem {
@@ -213,6 +230,61 @@ export function AdminAdvancedAnalyticsTab() {
           </p>
         </div>
       </div>
+
+      {/* Priority 9 AI, Visual, Loyalty & Referral Business Intelligence */}
+      {data.biMetrics && (
+        <div className="border border-neutral-200 bg-white p-5 space-y-4">
+          <h3 className="text-xs font-bold uppercase tracking-wider">
+            AI Commerce, Loyalty &amp; Visual Search BI Metrics
+          </h3>
+          <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-6 text-xs">
+            <div className="bg-[#F7F7F5] p-3">
+              <span className="text-[10px] font-bold text-neutral-500 uppercase">AI Stylist Queries</span>
+              <p className="mt-1 text-lg font-bold">{data.biMetrics.aiStylistUsage}</p>
+              <span className="text-[10px] text-neutral-500">
+                Clicks: {data.biMetrics.aiRecClicks} &bull; Purchases: {data.biMetrics.aiAssistedPurchases}
+              </span>
+            </div>
+            <div className="bg-[#F7F7F5] p-3">
+              <span className="text-[10px] font-bold text-neutral-500 uppercase">Visual Searches</span>
+              <p className="mt-1 text-lg font-bold">{data.biMetrics.visualSearchRequests}</p>
+              <span className="text-[10px] text-neutral-500">
+                Conv: {data.biMetrics.visualSearchConversions}
+              </span>
+            </div>
+            <div className="bg-[#F7F7F5] p-3">
+              <span className="text-[10px] font-bold text-neutral-500 uppercase">AI Latency / Errors</span>
+              <p className="mt-1 text-lg font-bold">{data.biMetrics.avgAiLatencyMs} ms</p>
+              <span className="text-[10px] text-neutral-500">
+                Errors: {data.biMetrics.aiErrorCount}
+              </span>
+            </div>
+            <div className="bg-[#F5F0E6] p-3">
+              <span className="text-[10px] font-bold text-neutral-500 uppercase">Loyalty Issued / Used</span>
+              <p className="mt-1 text-lg font-bold">
+                {data.biMetrics.loyaltyPointsEarned} / {data.biMetrics.loyaltyPointsRedeemed}
+              </p>
+              <span className="text-[10px] text-neutral-500">Earned vs Redeemed pts</span>
+            </div>
+            <div className="bg-[#F5F0E6] p-3">
+              <span className="text-[10px] font-bold text-neutral-500 uppercase">Referral Conversion</span>
+              <p className="mt-1 text-lg font-bold">{data.biMetrics.referralConversionRate}%</p>
+              <span className="text-[10px] text-neutral-500">
+                {data.biMetrics.referralsCredited}/{data.biMetrics.referralsTotal} Credited
+              </span>
+            </div>
+            <div className="bg-[#F7F7F5] p-3">
+              <span className="text-[10px] font-bold text-neutral-500 uppercase">Tier Spread</span>
+              <p className="mt-1 text-xs font-bold">
+                B:{data.biMetrics.tierDistribution.BRONZE || 0} S:{data.biMetrics.tierDistribution.SILVER || 0} G:{data.biMetrics.tierDistribution.GOLD || 0} O:{data.biMetrics.tierDistribution.OBSIDIAN || 0}
+              </p>
+              <span className="text-[10px] text-neutral-500">
+                Wishlist Notifs: {data.biMetrics.wishlistNotifConversions}
+              </span>
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* CLV + Segmentation + Top Searches */}
       <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">

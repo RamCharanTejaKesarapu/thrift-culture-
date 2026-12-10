@@ -15,6 +15,7 @@ function RegisterForm() {
   const [email, setEmail] = useState("");
   const [phone, setPhone] = useState("");
   const [password, setPassword] = useState("");
+  const [referralCode, setReferralCode] = useState(searchParams.get("ref") || "");
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
 
@@ -32,6 +33,13 @@ function RegisterForm() {
       if (!res.ok) {
         setError(data.error || "Registration failed");
         return;
+      }
+      if (referralCode.trim()) {
+        await fetch("/api/loyalty/referral", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ code: referralCode.trim() }),
+        }).catch(() => {});
       }
       await refreshStore();
       showToast("Welcome to Thrift Culture! Verification email sent.", "success");
@@ -92,6 +100,17 @@ function RegisterForm() {
               onChange={(e) => setPhone(e.target.value)}
               placeholder="+91 98765 43210"
               className="mt-1 w-full border border-neutral-300 px-3 py-2.5 text-xs outline-none focus:border-[#0A0A0A]"
+            />
+          </div>
+          <div>
+            <label className="text-[11px] font-bold uppercase tracking-wider">
+              Referral Code (optional — earn 100 bonus pts)
+            </label>
+            <input
+              value={referralCode}
+              onChange={(e) => setReferralCode(e.target.value)}
+              placeholder="e.g. AANYA250"
+              className="mt-1 w-full border border-neutral-300 px-3 py-2.5 text-xs uppercase outline-none focus:border-[#0A0A0A]"
             />
           </div>
           <div>

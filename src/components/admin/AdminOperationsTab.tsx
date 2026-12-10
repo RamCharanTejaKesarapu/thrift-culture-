@@ -35,11 +35,24 @@ const SINGLE_JOB_TYPES = [
   "ABANDONED_CART_REMINDERS",
   "BACK_IN_STOCK_SCAN",
   "PRICE_DROP_SCAN",
-  "LOW_STOCK_ALERTS",
+  "PROCESS_SCHEDULED_CAMPAIGNS",
+  "EXPIRE_LOYALTY_POINTS",
+  "RETRY_FAILED_EMAILS",
+  "LOW_STOCK_WARNING",
   "DAILY_SALES_REPORT",
-  "WEEKLY_REPORT",
-  "RETENTION_CLEANUP",
+  "CLEANUP_RETENTION",
 ];
+
+interface CampaignItem {
+  id: string;
+  title: string;
+  subject: string;
+  targetSegment: string;
+  channel: string;
+  status: string;
+  deliveredCount: number;
+  failedCount: number;
+}
 
 export function AdminOperationsTab() {
   const { showToast } = useStore();
@@ -47,6 +60,8 @@ export function AdminOperationsTab() {
   const [activeAlertsCount, setActiveAlertsCount] = useState(0);
   const [auditLogs, setAuditLogs] = useState<AuditLogItem[]>([]);
   const [admins, setAdmins] = useState<AdminStaffItem[]>([]);
+  const [campaigns, setCampaigns] = useState<CampaignItem[]>([]);
+  const [deliveryStats, setDeliveryStats] = useState({ sentEmailsCount: 0, failedEmailsCount: 0 });
   const [loading, setLoading] = useState(true);
   const [runningJobs, setRunningJobs] = useState(false);
 
@@ -54,10 +69,17 @@ export function AdminOperationsTab() {
   const [bulkImageUrl, setBulkImageUrl] = useState("");
   const [bulkProductIds, setBulkProductIds] = useState("");
 
+  // Campaign scheduler form
+  const [campTitle, setCampTitle] = useState("");
+  const [campSubject, setCampSubject] = useState("");
+  const [campBody, setCampBody] = useState("");
+  const [campSegment, setCampSegment] = useState("ALL");
+
   async function reload() {
-    const [jbRes, auRes] = await Promise.all([
+    const [jbRes, auRes, cmRes] = await Promise.all([
       fetch("/api/admin/jobs", { cache: "no-store" }),
       fetch("/api/admin/audit-logs", { cache: "no-store" }),
+      fetch("/api/admin/campaigns", { cache: "no-store" }),
     ]);
     if (jbRes.ok) {
       const d = await jbRes.json();
@@ -69,6 +91,11 @@ export function AdminOperationsTab() {
       setAuditLogs(d.logs || []);
       setAdmins(d.admins || []);
     }
+    if (cmRes.ok) {
+      const d = await cmRes.json();
+      setCampaigns(d.campaigns || []);
+      if (d.deliveryStats) setDeliveryStats(d.deliveryStats);
+    }
     setLoading(false);
   }
 
@@ -77,8 +104,9 @@ export function AdminOperationsTab() {
     Promise.all([
       fetch("/api/admin/jobs", { cache: "no-store" }).then((r) => (r.ok ? r.json() : null)),
       fetch("/api/admin/audit-logs", { cache: "no-store" }).then((r) => (r.ok ? r.json() : null)),
+      fetch("/api/admin/campaigns", { cache: "no-store" }).then((r) => (r.ok ? r.json() : null)),
     ])
-      .then(([jb, au]) => {
+      .then(([jb, au, cm]) => {
         if (!active) return;
         if (jb) {
           setJobs(jb.jobs || []);
@@ -87,6 +115,10 @@ export function AdminOperationsTab() {
         if (au) {
           setAuditLogs(au.logs || []);
           setAdmins(au.admins || []);
+        }
+        if (cm) {
+          setCampaigns(cm.campaigns || []);
+          if (cm.deliveryStats) setDeliveryStats(cm.deliveryStats);
         }
         setLoading(false);
       })
@@ -97,6 +129,32 @@ export function AdminOperationsTab() {
       active = false;
     };
   }, []);
+
+  async function handleCreateCampaign(e: React.FormEvent) {
+    e.preventDefault();
+    const res = await fetch("/api/admin/campaigns", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        title: campTitle,
+        subject: campSubject,
+        bodyHtml: campBody,
+        targetSegment: campSegment,
+        channel: "BOTH",
+        sendNow: true,
+      }),
+    });
+    if (res.ok) {
+      showToast("Notification campaign dispatched!", "success");
+      setCampTitle("");
+      setCampSubject("");
+      setCampBody("");
+      await reload();
+    } else {
+      const d = await res.json();
+      showToast(d.error || "Could not launch campaign", "error");
+    }
+  }
 
   async function handleRunAllJobs() {
     setRunningJobs(true);
@@ -331,6 +389,74 @@ export function AdminOperationsTab() {
             Append Bulk Image
           </button>
         </form>
+      </div>
+
+      {/* Notification Campaigns & Delivery Monitor */}
+      <div className="border border-neutral-200 bg-white p-6 space-y-4">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <h3 className="text-xs font-bold uppercase tracking-wider">
+            Notification Campaigns &amp; Delivery Health
+          </h3>
+          <span className="text-[11px] text-neutral-500">
+            Delivered: <strong className="text-emerald-700">{deliveryStats.sentEmailsCount}</strong> &bull;
+            Failed Queue: <strong className="text-[#E50010]">{deliveryStats.failedEmailsCount}</strong>
+          </span>
+        </div>
+
+        <form onSubmit={handleCreateCampaign} className="grid grid-cols-1 gap-3 md:grid-cols-4 text-xs">
+          <input
+            required
+            value={campTitle}
+            onChange={(e) => setCampTitle(e.target.value)}
+            placeholder="Campaign Title"
+            className="border border-neutral-300 px-3 py-2"
+          />
+          <input
+            required
+            value={campSubject}
+            onChange={(e) => setCampSubject(e.target.value)}
+            placeholder="Email Subject Line"
+            className="border border-neutral-300 px-3 py-2"
+          />
+          <select
+            value={campSegment}
+            onChange={(e) => setCampSegment(e.target.value)}
+            className="border border-neutral-300 px-3 py-2"
+          >
+            <option value="ALL">All Consented Customers</option>
+            <option value="SILVER_PLUS">Silver, Gold &amp; Obsidian Tiers</option>
+            <option value="VIP">Gold &amp; Obsidian VIPs</option>
+          </select>
+          <button
+            type="submit"
+            className="bg-[#0A0A0A] px-4 py-2 text-[11px] font-bold text-[#F5F0E6] uppercase"
+          >
+            Send Targeted Drop
+          </button>
+          <input
+            required
+            value={campBody}
+            onChange={(e) => setCampBody(e.target.value)}
+            placeholder="Campaign message body (opt-in subscribers & in-app inbox only)..."
+            className="md:col-span-4 border border-neutral-300 px-3 py-2"
+          />
+        </form>
+
+        {campaigns.length > 0 && (
+          <div className="divide-y text-xs">
+            {campaigns.slice(0, 5).map((cm) => (
+              <div key={cm.id} className="flex items-center justify-between py-2">
+                <div>
+                  <span className="font-bold">{cm.title}</span> &bull;{" "}
+                  <span className="text-neutral-500">{cm.targetSegment}</span>
+                </div>
+                <span>
+                  {cm.status} ({cm.deliveredCount} delivered / {cm.failedCount} failed)
+                </span>
+              </div>
+            ))}
+          </div>
+        )}
       </div>
 
       {/* RBAC Permissions & Audit Log */}

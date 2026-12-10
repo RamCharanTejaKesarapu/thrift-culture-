@@ -13,6 +13,13 @@ export const TRACKABLE_EVENTS = [
   "COUPON_USE",
   "RETURN_REQUEST",
   "PRODUCT_REVIEW",
+  "AI_STYLIST_QUERY",
+  "AI_REC_CLICK",
+  "AI_ASSISTED_PURCHASE",
+  "VISUAL_SEARCH_QUERY",
+  "VISUAL_SEARCH_CONVERSION",
+  "FEED_ENGAGEMENT",
+  "WISHLIST_NOTIF_CONVERSION",
 ] as const;
 
 export type TrackableEventType = (typeof TRACKABLE_EVENTS)[number];
@@ -40,7 +47,7 @@ export async function recordAnalyticsEvent(params: {
 }
 
 export async function getAdvancedAdminAnalytics() {
-  const [events, orders, users, products, returns, carts, searchLogs] =
+  const [events, orders, users, products, returns, carts, searchLogs, loyaltyAccounts, loyaltyTxs, referrals, aiUsageLogs] =
     await Promise.all([
       prisma.analyticsEvent.findMany({
         orderBy: { createdAt: "desc" },
@@ -82,6 +89,13 @@ export async function getAdvancedAdminAnalytics() {
       prisma.searchLog.findMany({
         orderBy: { createdAt: "desc" },
         take: 200,
+      }),
+      prisma.loyaltyAccount.findMany(),
+      prisma.loyaltyTransaction.findMany(),
+      prisma.referral.findMany(),
+      prisma.aiUsageLog.findMany({
+        orderBy: { createdAt: "desc" },
+        take: 500,
       }),
     ]);
 
@@ -210,6 +224,35 @@ export async function getAdvancedAdminAnalytics() {
     .sort((a, b) => b.count - a.count)
     .slice(0, 8);
 
+  // 7. AI, Visual Search, Loyalty & Referral BI Metrics
+  const tierDistribution: Record<string, number> = {
+    BRONZE: 0,
+    SILVER: 0,
+    GOLD: 0,
+    OBSIDIAN: 0,
+  };
+  for (const acc of loyaltyAccounts) {
+    tierDistribution[acc.tier] = (tierDistribution[acc.tier] || 0) + 1;
+  }
+
+  let loyaltyPointsEarned = 0;
+  let loyaltyPointsRedeemed = 0;
+  for (const tx of loyaltyTxs) {
+    if (tx.points > 0) loyaltyPointsEarned += tx.points;
+    else loyaltyPointsRedeemed += Math.abs(tx.points);
+  }
+
+  const totalReferrals = referrals.length;
+  const creditedReferrals = referrals.filter((r) => r.status === "CREDITED").length;
+
+  const stylistRequests = aiUsageLogs.filter((l) => l.feature === "STYLIST").length;
+  const visualSearchRequests = aiUsageLogs.filter((l) => l.feature === "VISUAL_SEARCH").length;
+  const aiErrorCount = aiUsageLogs.filter((l) => !l.success).length;
+  const avgAiLatencyMs =
+    aiUsageLogs.length > 0
+      ? Math.round(aiUsageLogs.reduce((s, l) => s + l.latencyMs, 0) / aiUsageLogs.length)
+      : 0;
+
   return {
     funnel,
     eventCounts,
@@ -232,5 +275,23 @@ export async function getAdvancedAdminAnalytics() {
     },
     abandonedCarts,
     topSearches,
+    biMetrics: {
+      aiStylistUsage: stylistRequests + (eventCounts.AI_STYLIST_QUERY || 0),
+      aiRecClicks: eventCounts.AI_REC_CLICK || 0,
+      aiAssistedPurchases: eventCounts.AI_ASSISTED_PURCHASE || 0,
+      visualSearchRequests: visualSearchRequests + (eventCounts.VISUAL_SEARCH_QUERY || 0),
+      visualSearchConversions: eventCounts.VISUAL_SEARCH_CONVERSION || 0,
+      avgAiLatencyMs,
+      aiErrorCount,
+      loyaltyPointsEarned,
+      loyaltyPointsRedeemed,
+      tierDistribution,
+      referralsTotal: totalReferrals,
+      referralsCredited: creditedReferrals,
+      referralConversionRate:
+        totalReferrals > 0 ? Number(((creditedReferrals / totalReferrals) * 100).toFixed(1)) : 0,
+      feedEngagement: eventCounts.FEED_ENGAGEMENT || 0,
+      wishlistNotifConversions: eventCounts.WISHLIST_NOTIF_CONVERSION || 0,
+    },
   };
 }

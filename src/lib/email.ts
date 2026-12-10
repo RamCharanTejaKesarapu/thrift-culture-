@@ -1,3 +1,4 @@
+import crypto from "crypto";
 import nodemailer from "nodemailer";
 import { prisma } from "./prisma";
 import { formatPrice } from "./currency";
@@ -30,6 +31,28 @@ interface SendEmailInput {
 const APP_URL = process.env.NEXT_PUBLIC_APP_URL || "http://localhost:3000";
 const FROM_EMAIL =
   process.env.EMAIL_FROM || "Thrift Culture <support@thriftculture.in>";
+const UNSUB_SECRET = process.env.JWT_SECRET || "thrift-culture-unsub-fallback";
+
+export function createUnsubscribeToken(email: string): string {
+  const clean = email.trim().toLowerCase();
+  const payload = Buffer.from(clean, "utf8").toString("base64url");
+  const sig = crypto.createHmac("sha256", UNSUB_SECRET).update(payload).digest("base64url");
+  return `${payload}.${sig}`;
+}
+
+export function verifyUnsubscribeToken(token: string): string | null {
+  const parts = token.split(".");
+  if (parts.length !== 2) return null;
+  const [payload, sig] = parts;
+  const expected = crypto.createHmac("sha256", UNSUB_SECRET).update(payload).digest("base64url");
+  if (sig.length !== expected.length) return null;
+  if (!crypto.timingSafeEqual(Buffer.from(sig), Buffer.from(expected))) return null;
+  try {
+    return Buffer.from(payload, "base64url").toString("utf8");
+  } catch {
+    return null;
+  }
+}
 
 function wrapBrandTemplate(title: string, bodyHtml: string): string {
   return `<!DOCTYPE html>
@@ -324,6 +347,9 @@ export async function sendPromotionalEmail(params: {
   ctaText?: string;
   ctaPath?: string;
 }) {
+  const unsubUrl = `${APP_URL}/api/notifications/unsubscribe?token=${encodeURIComponent(
+    createUnsubscribeToken(params.to)
+  )}`;
   return dispatchEmail({
     to: params.to,
     userId: params.userId ?? null,
@@ -332,7 +358,8 @@ export async function sendPromotionalEmail(params: {
     html: wrapBrandTemplate(
       params.headline,
       `<p>${params.bodyText}</p>
-       <p style="margin-top:24px;"><a href="${APP_URL}${params.ctaPath || "/shop"}" style="display:inline-block;background:#E50010;color:#FFFFFF;padding:12px 24px;text-decoration:none;font-size:12px;letter-spacing:0.15em;font-weight:600;">${params.ctaText || "EXPLORE DROP"}</a></p>`
+       <p style="margin-top:24px;"><a href="${APP_URL}${params.ctaPath || "/shop"}" style="display:inline-block;background:#E50010;color:#FFFFFF;padding:12px 24px;text-decoration:none;font-size:12px;letter-spacing:0.15em;font-weight:600;">${params.ctaText || "EXPLORE DROP"}</a></p>
+       <p style="margin-top:28px;font-size:11px;color:#737373;">Don&apos;t want promotional emails? <a href="${unsubUrl}" style="color:#0A0A0A;text-decoration:underline;">Unsubscribe instantly</a>.</p>`
     ),
   });
 }
@@ -347,6 +374,9 @@ export async function sendProductAlertEmail(params: {
   note?: string;
 }) {
   const isPrice = params.alertType === "PRICE_DROP";
+  const unsubUrl = `${APP_URL}/api/notifications/unsubscribe?token=${encodeURIComponent(
+    createUnsubscribeToken(params.to)
+  )}`;
   return dispatchEmail({
     to: params.to,
     userId: params.userId ?? null,
@@ -358,7 +388,8 @@ export async function sendProductAlertEmail(params: {
       isPrice ? "Your Saved Piece Dropped in Price" : "Your Requested Size Is Back",
       `<p><strong>${params.productTitle}</strong> is currently available at <strong>${formatPrice(params.price)}</strong>.</p>
        ${params.note ? `<p>${params.note}</p>` : ""}
-       <p style="margin-top:24px;"><a href="${APP_URL}/product/${params.productSlug}" style="display:inline-block;background:#0A0A0A;color:#F5F0E6;padding:12px 24px;text-decoration:none;font-size:12px;letter-spacing:0.15em;font-weight:600;">SHOP NOW</a></p>`
+       <p style="margin-top:24px;"><a href="${APP_URL}/product/${params.productSlug}" style="display:inline-block;background:#0A0A0A;color:#F5F0E6;padding:12px 24px;text-decoration:none;font-size:12px;letter-spacing:0.15em;font-weight:600;">SHOP NOW</a></p>
+       <p style="margin-top:24px;font-size:11px;color:#737373;"><a href="${unsubUrl}" style="color:#0A0A0A;text-decoration:underline;">Manage alert preferences / Unsubscribe</a></p>`
     ),
   });
 }
@@ -370,6 +401,9 @@ export async function sendAbandonedCartEmail(params: {
   itemCount: number;
   cartValue: number;
 }) {
+  const unsubUrl = `${APP_URL}/api/notifications/unsubscribe?token=${encodeURIComponent(
+    createUnsubscribeToken(params.to)
+  )}`;
   return dispatchEmail({
     to: params.to,
     userId: params.userId ?? null,
@@ -379,9 +413,35 @@ export async function sendAbandonedCartEmail(params: {
       `Still thinking about your ${params.itemCount} item(s)?`,
       `<p>Hi ${params.name}, your curated bag worth <strong>${formatPrice(params.cartValue)}</strong> is reserved for a limited time.</p>
        <p>Complete checkout with code <strong>THRIFT10</strong> for 10% off orders above ₹1,499.</p>
-       <p style="margin-top:24px;"><a href="${APP_URL}/cart" style="display:inline-block;background:#0A0A0A;color:#F5F0E6;padding:12px 24px;text-decoration:none;font-size:12px;letter-spacing:0.15em;font-weight:600;">RETURN TO BAG</a></p>`
+       <p style="margin-top:24px;"><a href="${APP_URL}/cart" style="display:inline-block;background:#0A0A0A;color:#F5F0E6;padding:12px 24px;text-decoration:none;font-size:12px;letter-spacing:0.15em;font-weight:600;">RETURN TO BAG</a></p>
+       <p style="margin-top:24px;font-size:11px;color:#737373;"><a href="${unsubUrl}" style="color:#0A0A0A;text-decoration:underline;">Unsubscribe from cart reminders</a></p>`
     ),
   });
+}
+
+export async function retryFailedEmails(limit = 10) {
+  const failedRows = await prisma.emailNotification.findMany({
+    where: { status: "FAILED" },
+    orderBy: { createdAt: "desc" },
+    take: limit,
+  });
+  let retried = 0;
+  let succeeded = 0;
+  for (const row of failedRows) {
+    retried += 1;
+    const res = await dispatchEmail({
+      to: row.toEmail,
+      userId: row.userId,
+      type: row.type as EmailEventType,
+      subject: row.subject,
+      html: row.htmlBody,
+    });
+    if (res.status !== "FAILED") {
+      await prisma.emailNotification.delete({ where: { id: row.id } }).catch(() => {});
+      succeeded += 1;
+    }
+  }
+  return { retried, succeeded };
 }
 
 export async function sendGiftCardEmail(params: {

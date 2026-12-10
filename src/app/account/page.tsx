@@ -78,7 +78,7 @@ export default function AccountPage() {
     Array<{ id: string; alertType: string; targetPrice: number | null; product: { title: string; slug: string } }>
   >([]);
   const [notifications, setNotifications] = useState<
-    Array<{ id: string; title: string; body: string; isRead: boolean; createdAt: string }>
+    Array<{ id: string; title: string; message?: string; body?: string; isRead: boolean; createdAt: string }>
   >([]);
   const [notifPrefs, setNotifPrefs] = useState({
     emailMarketing: true,
@@ -87,6 +87,10 @@ export default function AccountPage() {
     orderUpdates: true,
     pushEnabled: true,
   });
+  const [personalizationEnabled, setPersonalizationEnabled] = useState(true);
+  const [prefCategoriesInput, setPrefCategoriesInput] = useState("");
+  const [prefColorsInput, setPrefColorsInput] = useState("");
+  const [prefSizesInput, setPrefSizesInput] = useState("");
   const [fitProfile, setFitProfile] = useState<{
     heightCm: number | null;
     weightKg: number | null;
@@ -127,8 +131,9 @@ export default function AccountPage() {
       fetch("/api/notifications", { cache: "no-store" }).then((r) => (r.ok ? r.json() : null)),
       fetch("/api/fit/profile", { cache: "no-store" }).then((r) => (r.ok ? r.json() : null)),
       fetch("/api/tickets", { cache: "no-store" }).then((r) => (r.ok ? r.json() : { tickets: [] })),
+      fetch("/api/account/preferences", { cache: "no-store" }).then((r) => (r.ok ? r.json() : null)),
     ])
-      .then(([profData, ordData, addrData, loyData, listData, alertData, notifData, fitData, ticketData]) => {
+      .then(([profData, ordData, addrData, loyData, listData, alertData, notifData, fitData, ticketData, prefsData]) => {
         if (!active) return;
         if (profData.user) {
           setName(profData.user.name || "");
@@ -150,6 +155,12 @@ export default function AccountPage() {
           });
         }
         setTickets(ticketData?.tickets || []);
+        if (prefsData) {
+          setPersonalizationEnabled(prefsData.personalizationEnabled !== false);
+          setPrefCategoriesInput((prefsData.preferences?.preferredCategories || []).join(", "));
+          setPrefColorsInput((prefsData.preferences?.preferredColors || []).join(", "));
+          setPrefSizesInput((prefsData.preferences?.preferredSizes || []).join(", "));
+        }
       })
       .catch(() => {});
     return () => {
@@ -256,6 +267,40 @@ export default function AccountPage() {
     if (res.ok) {
       setFitProfile(null);
       showToast("Saved body measurements deleted", "info");
+    }
+  }
+
+  async function handleSaveShoppingPrefs(e: React.FormEvent) {
+    e.preventDefault();
+    const splitCsv = (s: string) =>
+      s.split(",").map((x) => x.trim()).filter(Boolean);
+    const res = await fetch("/api/account/preferences", {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        personalizationEnabled,
+        preferredCategories: splitCsv(prefCategoriesInput),
+        preferredColors: splitCsv(prefColorsInput),
+        preferredSizes: splitCsv(prefSizesInput),
+      }),
+    });
+    if (res.ok) showToast("Shopping personalization preferences updated", "success");
+  }
+
+  async function handleClearRecHistory() {
+    const res = await fetch("/api/account/preferences", { method: "DELETE" });
+    if (res.ok) showToast("Browsing & search recommendation history cleared", "info");
+  }
+
+  async function handleMarkAllRead() {
+    const res = await fetch("/api/notifications", {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ markAllRead: true }),
+    });
+    if (res.ok) {
+      setNotifications((prev) => prev.map((n) => ({ ...n, isRead: true })));
+      showToast("All notifications marked read", "info");
     }
   }
 
@@ -637,6 +682,60 @@ export default function AccountPage() {
                 </label>
               </div>
 
+              {/* Shopping Personalization Preferences */}
+              <form
+                onSubmit={handleSaveShoppingPrefs}
+                className="border border-neutral-200 bg-white p-5 space-y-3 text-xs"
+              >
+                <div className="flex items-center justify-between">
+                  <h3 className="font-bold tracking-wider uppercase">
+                    Personalized Shopping Feed Settings
+                  </h3>
+                  <button
+                    type="button"
+                    onClick={handleClearRecHistory}
+                    className="text-[11px] font-semibold text-neutral-500 underline hover:text-[#E50010]"
+                  >
+                    Clear History
+                  </button>
+                </div>
+                <label className="flex items-center justify-between cursor-pointer">
+                  <span>Enable Personalized Homepage &amp; Discovery</span>
+                  <input
+                    type="checkbox"
+                    checked={personalizationEnabled}
+                    onChange={(e) => setPersonalizationEnabled(e.target.checked)}
+                    className="accent-[#0A0A0A]"
+                  />
+                </label>
+                <input
+                  value={prefCategoriesInput}
+                  onChange={(e) => setPrefCategoriesInput(e.target.value)}
+                  placeholder="Preferred categories (e.g. women, men, outerwear)"
+                  className="w-full border border-neutral-300 px-3 py-2 text-xs"
+                />
+                <div className="grid grid-cols-2 gap-2">
+                  <input
+                    value={prefColorsInput}
+                    onChange={(e) => setPrefColorsInput(e.target.value)}
+                    placeholder="Colors (e.g. Black, Ivory)"
+                    className="border border-neutral-300 px-3 py-2 text-xs"
+                  />
+                  <input
+                    value={prefSizesInput}
+                    onChange={(e) => setPrefSizesInput(e.target.value)}
+                    placeholder="Sizes (e.g. M, 32)"
+                    className="border border-neutral-300 px-3 py-2 text-xs"
+                  />
+                </div>
+                <button
+                  type="submit"
+                  className="bg-[#0A0A0A] px-4 py-2 text-[11px] font-bold text-[#F5F0E6] uppercase"
+                >
+                  Save Style Preferences
+                </button>
+              </form>
+
               <div className="border border-neutral-200 bg-[#F7F7F5] p-5 text-xs space-y-2">
                 <div className="flex items-center justify-between">
                   <span className="font-bold uppercase tracking-wider flex items-center gap-1.5">
@@ -708,13 +807,27 @@ export default function AccountPage() {
 
               {notifications.length > 0 && (
                 <div className="border border-neutral-200 bg-white p-5 space-y-2">
-                  <h3 className="text-xs font-bold tracking-wider uppercase">
-                    Recent Inbox Updates
-                  </h3>
+                  <div className="flex items-center justify-between">
+                    <h3 className="text-xs font-bold tracking-wider uppercase">
+                      Recent Inbox Updates
+                    </h3>
+                    <button
+                      type="button"
+                      onClick={handleMarkAllRead}
+                      className="text-[11px] font-bold underline"
+                    >
+                      Mark All Read
+                    </button>
+                  </div>
                   {notifications.slice(0, 6).map((n) => (
-                    <div key={n.id} className="border-b border-neutral-100 pb-2 text-xs">
+                    <div
+                      key={n.id}
+                      className={`border-b border-neutral-100 pb-2 text-xs ${
+                        n.isRead ? "opacity-65" : ""
+                      }`}
+                    >
                       <p className="font-semibold">{n.title}</p>
-                      <p className="text-neutral-600">{n.body}</p>
+                      <p className="text-neutral-600">{n.message || n.body}</p>
                     </div>
                   ))}
                 </div>

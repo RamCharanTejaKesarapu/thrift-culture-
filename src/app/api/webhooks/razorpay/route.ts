@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { verifyRazorpayWebhookSignature } from "@/lib/payment";
+import { awardPurchasePointsTx, reverseOrderLoyaltyTx } from "@/lib/loyalty";
 import { apiError } from "@/lib/api-utils";
 
 export async function POST(request: Request) {
@@ -47,6 +48,12 @@ export async function POST(request: Request) {
             status: "CONFIRMED",
           },
         });
+        await awardPurchasePointsTx(tx, {
+          userId: payment.order.userId,
+          orderId: payment.orderId,
+          orderNumber: payment.order.orderNumber,
+          paidAmount: payment.order.totalAmount,
+        });
       });
     } else if (eventType === "payment.failed" && payment.status === "PENDING") {
       await prisma.$transaction(async (tx) => {
@@ -64,13 +71,21 @@ export async function POST(request: Request) {
         });
       });
     } else if (eventType === "refund.processed") {
-      await prisma.payment.update({
-        where: { id: payment.id },
-        data: { status: "REFUNDED" },
-      });
-      await prisma.order.update({
-        where: { id: payment.orderId },
-        data: { paymentStatus: "REFUNDED", status: "REFUNDED" },
+      await prisma.$transaction(async (tx) => {
+        await tx.payment.update({
+          where: { id: payment.id },
+          data: { status: "REFUNDED" },
+        });
+        await tx.order.update({
+          where: { id: payment.orderId },
+          data: { paymentStatus: "REFUNDED", status: "REFUNDED" },
+        });
+        await reverseOrderLoyaltyTx(tx, {
+          userId: payment.order.userId,
+          orderId: payment.orderId,
+          orderNumber: payment.order.orderNumber,
+          reason: "Webhook refund.processed",
+        });
       });
     }
 

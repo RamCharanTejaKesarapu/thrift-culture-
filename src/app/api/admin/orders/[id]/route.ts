@@ -4,6 +4,7 @@ import { requireAdmin, verifySameOrigin } from "@/lib/auth";
 import { apiError, handleApiError } from "@/lib/api-utils";
 import { sendOrderStatusEmail } from "@/lib/email";
 import { initiateGatewayRefund } from "@/lib/payment";
+import { reverseOrderLoyaltyTx } from "@/lib/loyalty";
 
 export async function PATCH(
   request: Request,
@@ -65,6 +66,17 @@ export async function PATCH(
         returns: true,
       },
     });
+
+    if (nextStatus === "REFUNDED" || nextStatus === "CANCELLED") {
+      await prisma.$transaction(async (tx) => {
+        await reverseOrderLoyaltyTx(tx, {
+          userId: order.userId,
+          orderId: order.id,
+          orderNumber: order.orderNumber,
+          reason: `Order marked ${nextStatus}`,
+        });
+      });
+    }
 
     if (nextStatus !== order.status) {
       await sendOrderStatusEmail({

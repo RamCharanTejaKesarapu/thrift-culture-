@@ -137,10 +137,26 @@ export async function POST(request: Request) {
       subtotal += unitPrice * item.quantity;
     }
 
-    const activeCouponCode = parsed.couponCode?.trim() || cart.couponCode || "";
+    const activeCouponCode = (parsed.couponCode?.trim() || cart.couponCode || "").toUpperCase();
     let couponId: string | null = null;
+    let rewardVoucherId: string | null = null;
     let discountAmount = 0;
-    if (activeCouponCode) {
+    if (activeCouponCode.startsWith("TC-VOUCH-")) {
+      const voucher = await prisma.rewardVoucher.findUnique({
+        where: { code: activeCouponCode },
+      });
+      if (!voucher || voucher.userId !== user.id || voucher.isUsed) {
+        return apiError("Reward voucher is invalid or already redeemed", 400);
+      }
+      if (voucher.expiresAt && voucher.expiresAt < new Date()) {
+        return apiError("Reward voucher has expired", 400);
+      }
+      if (subtotal < voucher.minOrderAmount) {
+        return apiError(`Minimum order ₹${voucher.minOrderAmount} required for this voucher`, 400);
+      }
+      rewardVoucherId = voucher.id;
+      discountAmount = Math.min(subtotal, voucher.discountAmount);
+    } else if (activeCouponCode) {
       const couponEval = await evaluateCoupon(activeCouponCode, subtotal);
       if (!couponEval.valid) {
         return apiError(couponEval.message, 400);
@@ -320,6 +336,13 @@ export async function POST(request: Request) {
                 : { reserved: { increment: item.quantity } },
           });
         }
+      }
+
+      if (rewardVoucherId) {
+        await tx.rewardVoucher.update({
+          where: { id: rewardVoucherId },
+          data: { isUsed: true, usedOrderId: orderId },
+        });
       }
 
       if (instantPaid || isCod) {
