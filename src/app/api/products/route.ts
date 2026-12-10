@@ -50,20 +50,6 @@ export async function GET(request: Request) {
     if (isTrending) where.isTrending = true;
     if (onSale) where.discountPercent = { gt: 0 };
 
-    if (q) {
-      where.AND = [
-        ...(Array.isArray(where.AND) ? where.AND : []),
-        {
-          OR: [
-            { title: { contains: q } },
-            { description: { contains: q } },
-            { collectionTag: { contains: q } },
-            { skuPrefix: { contains: q } },
-          ],
-        },
-      ];
-    }
-
     if (minPrice > 0 || maxPrice > 0) {
       where.basePrice = {
         ...(minPrice > 0 ? { gte: minPrice } : {}),
@@ -82,33 +68,47 @@ export async function GET(request: Request) {
       };
     }
 
+    if (q) {
+      prisma.searchLog
+        .create({ data: { query: q, resultsCount: 0 } })
+        .catch(() => {});
+    }
+
     let orderBy: Prisma.ProductOrderByWithRelationInput = { createdAt: "desc" };
     if (sort === "price_asc") orderBy = { basePrice: "asc" };
     else if (sort === "price_desc") orderBy = { basePrice: "desc" };
     else if (sort === "popular") orderBy = { reviewCount: "desc" };
     else if (sort === "discount") orderBy = { discountPercent: "desc" };
 
-    const [total, products] = await Promise.all([
-      prisma.product.count({ where }),
-      prisma.product.findMany({
-        where,
-        orderBy,
-        skip: (page - 1) * limit,
-        take: limit,
-        include: {
-          category: { select: { id: true, name: true, slug: true } },
-          images: { orderBy: { sortOrder: "asc" } },
-          variants: {
-            where: { isActive: true },
-            include: {
-              size: true,
-              color: true,
-              inventory: true,
-            },
+    const allMatched = await prisma.product.findMany({
+      where,
+      orderBy,
+      include: {
+        category: { select: { id: true, name: true, slug: true } },
+        images: { orderBy: { sortOrder: "asc" } },
+        variants: {
+          where: { isActive: true },
+          include: {
+            size: true,
+            color: true,
+            inventory: true,
           },
         },
-      }),
-    ]);
+      },
+    });
+
+    // Case-insensitive filtering compatible across both SQLite and PostgreSQL
+    const qLower = q?.toLowerCase();
+    const filtered = qLower
+      ? allMatched.filter((p) =>
+          `${p.title} ${p.description} ${p.collectionTag || ""} ${p.skuPrefix} ${p.occasionTags || ""} ${p.barcode || ""}`
+            .toLowerCase()
+            .includes(qLower)
+        )
+      : allMatched;
+
+    const total = filtered.length;
+    const products = filtered.slice((page - 1) * limit, page * limit);
 
     const serialized = products.map((p) => {
       const totalStock = p.variants.reduce(

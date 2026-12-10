@@ -2,6 +2,8 @@ import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { isRazorpayConfigured } from "@/lib/payment";
 import { isCloudinaryConfigured } from "@/lib/storage";
+import { isGeminiConfigured } from "@/lib/ai";
+import { isExternalStoreErpConfigured } from "@/lib/stores";
 
 export async function GET() {
   try {
@@ -19,6 +21,10 @@ export async function GET() {
         paymentGateway: isRazorpayConfigured() ? "RAZORPAY" : "SANDBOX",
         emailProvider: emailMode,
         imageStorage: isCloudinaryConfigured() ? "CLOUDINARY" : "LOCAL_UPLOADS",
+        aiProvider: isGeminiConfigured() ? "GEMINI_API" : "CATALOG_ENGINE",
+        storeInventory: isExternalStoreErpConfigured()
+          ? "EXTERNAL_ERP"
+          : "INTERNAL_POS_LEDGER",
       },
       timestamp: new Date().toISOString(),
     });

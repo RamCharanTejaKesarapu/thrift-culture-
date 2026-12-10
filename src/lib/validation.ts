@@ -81,6 +81,13 @@ export const checkoutCreateSchema = z.object({
   paymentMethod: z.enum(["RAZORPAY", "SANDBOX_CARD", "SANDBOX_UPI", "COD"]),
   couponCode: z.string().trim().max(30).optional().or(z.literal("")),
   notes: z.string().trim().max(300).optional().or(z.literal("")),
+  fulfillmentType: z.enum(["DELIVERY", "CLICK_AND_COLLECT"]).default("DELIVERY"),
+  pickupStoreId: z.string().optional().or(z.literal("")),
+  isGift: z.boolean().optional().default(false),
+  giftWrap: z.boolean().optional().default(false),
+  giftMessage: z.string().trim().max(300).optional().or(z.literal("")),
+  giftCardCode: z.string().trim().max(40).optional().or(z.literal("")),
+  loyaltyPointsToUse: z.number().int().min(0).max(50000).optional().default(0),
 });
 
 export const reviewSchema = z.object({
@@ -88,6 +95,53 @@ export const reviewSchema = z.object({
   rating: z.number().int().min(1).max(5),
   title: z.string().trim().min(2).max(100).optional().or(z.literal("")),
   comment: z.string().trim().min(5, "Review must be at least 5 characters").max(1000),
+  fitFeedback: z
+    .enum(["RUNS_SMALL", "TRUE_TO_SIZE", "RUNS_LARGE"])
+    .optional(),
+});
+
+export const fitProfileSchema = z.object({
+  heightCm: z.number().min(80).max(230),
+  weightKg: z.number().min(15).max(200),
+  chestInches: z.number().min(20).max(65).optional(),
+  waistInches: z.number().min(18).max(60).optional(),
+  fitPreference: z.enum(["SLIM", "REGULAR", "RELAXED"]).default("REGULAR"),
+  consentGiven: z.literal(true, {
+    message: "Explicit consent is required to save body measurement preferences",
+  }),
+});
+
+export const giftCardPurchaseSchema = z.object({
+  amount: z.number().int().min(500).max(25000),
+  recipientEmail: z.string().trim().email().toLowerCase(),
+  recipientName: z.string().trim().min(2).max(80),
+  senderName: z.string().trim().min(2).max(80),
+  message: z.string().trim().max(300).optional().or(z.literal("")),
+});
+
+export const alertSubscribeSchema = z.object({
+  productId: z.string().min(1),
+  variantId: z.string().optional().or(z.literal("")),
+  email: z.string().trim().email().toLowerCase().optional(),
+  alertType: z.enum(["BACK_IN_STOCK", "SIZE_AVAILABLE", "PRICE_DROP", "COLLECTION_DROP"]),
+  targetPrice: z.number().int().min(99).optional(),
+  channel: z.enum(["EMAIL", "IN_APP", "BOTH"]).default("BOTH"),
+});
+
+export const ticketCreateSchema = z.object({
+  category: z
+    .enum(["ORDER_ISSUE", "SIZE_HELP", "STORE_ASSISTANCE", "PAYMENT", "GENERAL"])
+    .default("GENERAL"),
+  subject: z.string().trim().min(3).max(140),
+  message: z.string().trim().min(5).max(2000),
+  orderNumber: z.string().trim().max(40).optional().or(z.literal("")),
+  storeId: z.string().optional().or(z.literal("")),
+  email: z.string().trim().email().toLowerCase().optional(),
+});
+
+export const savedListSchema = z.object({
+  name: z.string().trim().min(1).max(60),
+  description: z.string().trim().max(200).optional().or(z.literal("")),
 });
 
 export const returnRequestSchema = z.object({

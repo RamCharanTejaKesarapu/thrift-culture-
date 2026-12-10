@@ -1,6 +1,6 @@
 "use client";
 
-import React from "react";
+import React, { useEffect } from "react";
 import Link from "next/link";
 import { Minus, Plus, ShoppingBag, Trash2, X } from "lucide-react";
 import { useStore } from "@/context/StoreContext";
@@ -15,15 +15,32 @@ export function CartDrawer() {
     removeFromCart,
   } = useStore();
 
+  useEffect(() => {
+    if (!isCartOpen) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
+        setIsCartOpen(false);
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [isCartOpen, setIsCartOpen]);
+
   if (!isCartOpen) return null;
 
   const freeShippingTarget = 1999;
   const remainingForFree = Math.max(0, freeShippingTarget - cart.subtotal);
 
   return (
-    <div className="fixed inset-0 z-50 flex justify-end">
+    <div
+      className="fixed inset-0 z-50 flex justify-end"
+      role="dialog"
+      aria-modal="true"
+      aria-label="Shopping Bag"
+    >
       <div
         className="fixed inset-0 bg-black/50 backdrop-blur-[1px]"
+        aria-hidden="true"
         onClick={() => setIsCartOpen(false)}
       />
       <aside className="relative z-10 flex h-full w-full max-w-md flex-col bg-white shadow-2xl">

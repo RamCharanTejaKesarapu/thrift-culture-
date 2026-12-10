@@ -59,10 +59,21 @@ interface StoreContextValue {
   loadingAuth: boolean;
   cart: CartState;
   wishlistIds: string[];
+  compareIds: string[];
+  toggleCompare: (productId: string) => void;
+  clearCompare: () => void;
   isCartOpen: boolean;
   setIsCartOpen: (open: boolean) => void;
   isSearchOpen: boolean;
   setIsSearchOpen: (open: boolean) => void;
+  isStylistOpen: boolean;
+  setIsStylistOpen: (open: boolean) => void;
+  analyticsConsent: boolean | null;
+  setAnalyticsConsent: (allowed: boolean) => void;
+  trackEvent: (
+    eventType: string,
+    data?: { productId?: string; orderId?: string; query?: string; metadata?: Record<string, unknown> }
+  ) => void;
   toast: ToastMessage | null;
   showToast: (text: string, tone?: "success" | "error" | "info") => void;
   refreshStore: () => Promise<void>;
@@ -95,8 +106,11 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
   const [loadingAuth, setLoadingAuth] = useState(true);
   const [cart, setCart] = useState<CartState>(EMPTY_CART);
   const [wishlistIds, setWishlistIds] = useState<string[]>([]);
+  const [compareIds, setCompareIds] = useState<string[]>([]);
   const [isCartOpen, setIsCartOpen] = useState(false);
   const [isSearchOpen, setIsSearchOpen] = useState(false);
+  const [isStylistOpen, setIsStylistOpen] = useState(false);
+  const [analyticsConsent, setAnalyticsConsentState] = useState<boolean | null>(null);
   const [toast, setToast] = useState<ToastMessage | null>(null);
 
   const showToast = useCallback(
@@ -109,6 +123,67 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
     },
     []
   );
+
+  const setAnalyticsConsent = useCallback((allowed: boolean) => {
+    setAnalyticsConsentState(allowed);
+    try {
+      window.localStorage.setItem("tc_analytics_consent", allowed ? "1" : "0");
+    } catch {}
+  }, []);
+
+  const trackEvent = useCallback(
+    (
+      eventType: string,
+      data?: {
+        productId?: string;
+        orderId?: string;
+        query?: string;
+        metadata?: Record<string, unknown>;
+      }
+    ) => {
+      if (analyticsConsent === false) return;
+      fetch("/api/analytics/track", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          eventType,
+          consent: true,
+          ...data,
+        }),
+      }).catch(() => {});
+    },
+    [analyticsConsent]
+  );
+
+  const toggleCompare = useCallback(
+    (productId: string) => {
+      setCompareIds((prev) => {
+        let next: string[];
+        if (prev.includes(productId)) {
+          next = prev.filter((id) => id !== productId);
+          showToast("Removed from comparison", "info");
+        } else if (prev.length >= 4) {
+          showToast("Compare up to 4 products at a time", "error");
+          return prev;
+        } else {
+          next = [...prev, productId];
+          showToast("Added to product comparison", "success");
+        }
+        try {
+          window.localStorage.setItem("tc_compare_ids", JSON.stringify(next));
+        } catch {}
+        return next;
+      });
+    },
+    [showToast]
+  );
+
+  const clearCompare = useCallback(() => {
+    setCompareIds([]);
+    try {
+      window.localStorage.removeItem("tc_compare_ids");
+    } catch {}
+  }, []);
 
   const refreshStore = useCallback(async () => {
     try {
@@ -134,6 +209,17 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
 
   useEffect(() => {
     let active = true;
+    Promise.resolve().then(() => {
+      if (!active) return;
+      try {
+        const savedCompare = window.localStorage.getItem("tc_compare_ids");
+        if (savedCompare) setCompareIds(JSON.parse(savedCompare));
+        const savedConsent = window.localStorage.getItem("tc_analytics_consent");
+        if (savedConsent === "1") setAnalyticsConsentState(true);
+        else if (savedConsent === "0") setAnalyticsConsentState(false);
+      } catch {}
+    });
+
     (async () => {
       try {
         const [meRes, cartRes] = await Promise.all([
@@ -175,13 +261,14 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
         setCart(data.cart);
         setIsCartOpen(true);
         showToast("Added to your shopping bag", "success");
+        trackEvent("ADD_TO_CART", { metadata: { variantId, quantity } });
         return true;
       } catch {
         showToast("Network error adding item", "error");
         return false;
       }
     },
-    [showToast]
+    [showToast, trackEvent]
   );
 
   const updateCartQty = useCallback(
@@ -284,10 +371,18 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
         loadingAuth,
         cart,
         wishlistIds,
+        compareIds,
+        toggleCompare,
+        clearCompare,
         isCartOpen,
         setIsCartOpen,
         isSearchOpen,
         setIsSearchOpen,
+        isStylistOpen,
+        setIsStylistOpen,
+        analyticsConsent,
+        setAnalyticsConsent,
+        trackEvent,
         toast,
         showToast,
         refreshStore,

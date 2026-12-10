@@ -3,6 +3,7 @@ import { prisma } from "@/lib/prisma";
 import { requireUser, verifySameOrigin } from "@/lib/auth";
 import { reviewSchema } from "@/lib/validation";
 import { apiError, handleApiError } from "@/lib/api-utils";
+import { recordAnalyticsEvent } from "@/lib/analytics";
 
 export async function POST(request: Request) {
   try {
@@ -38,6 +39,7 @@ export async function POST(request: Request) {
         rating: parsed.rating,
         title: parsed.title || null,
         comment: parsed.comment,
+        fitFeedback: parsed.fitFeedback || null,
         isVerifiedPurchase: Boolean(verifiedOrder),
       },
       create: {
@@ -46,6 +48,7 @@ export async function POST(request: Request) {
         rating: parsed.rating,
         title: parsed.title || null,
         comment: parsed.comment,
+        fitFeedback: parsed.fitFeedback || null,
         isVerifiedPurchase: Boolean(verifiedOrder),
       },
       include: {
@@ -65,6 +68,13 @@ export async function POST(request: Request) {
         ratingAvg: Number((agg._avg.rating || 0).toFixed(1)),
         reviewCount: agg._count.id,
       },
+    });
+
+    await recordAnalyticsEvent({
+      eventType: "PRODUCT_REVIEW",
+      userId: user.id,
+      productId: parsed.productId,
+      metadata: { rating: parsed.rating, fitFeedback: parsed.fitFeedback || null },
     });
 
     return NextResponse.json({ review }, { status: 201 });

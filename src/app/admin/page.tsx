@@ -6,14 +6,17 @@ import { useRouter } from "next/navigation";
 import {
   AlertTriangle,
   ArrowLeft,
+  Award,
   BarChart3,
   Box,
+  Cpu,
   FolderTree,
   Image as ImageIcon,
   Mail,
   Package,
   RefreshCw,
   Tag,
+  TrendingUp,
   Users,
 } from "lucide-react";
 import { useStore } from "@/context/StoreContext";
@@ -33,13 +36,19 @@ import {
   type AdminCoupon,
   type AdminEmailLog,
 } from "@/components/admin/AdminMarketingTab";
+import { AdminAdvancedAnalyticsTab } from "@/components/admin/AdminAdvancedAnalyticsTab";
+import { AdminStoresLoyaltyTab } from "@/components/admin/AdminStoresLoyaltyTab";
+import { AdminOperationsTab } from "@/components/admin/AdminOperationsTab";
 
 type TabKey =
   | "overview"
+  | "analytics"
   | "products"
   | "categories"
   | "orders"
   | "returns"
+  | "stores_loyalty"
+  | "operations"
   | "coupons"
   | "customers"
   | "banners"
@@ -282,11 +291,14 @@ export default function AdminDashboardPage() {
   );
 
   const navItems: { key: TabKey; label: string; icon: React.ComponentType<{ className?: string }> }[] = [
-    { key: "overview", label: "Overview & Analytics", icon: BarChart3 },
+    { key: "overview", label: "Overview & KPIs", icon: BarChart3 },
+    { key: "analytics", label: "Forecast & A/B Tests", icon: TrendingUp },
     { key: "products", label: "Products & Stock", icon: Box },
     { key: "categories", label: "Categories", icon: FolderTree },
     { key: "orders", label: "Orders", icon: Package },
     { key: "returns", label: "Returns & Refunds", icon: RefreshCw },
+    { key: "stores_loyalty", label: "Stores, Loyalty & Desk", icon: Award },
+    { key: "operations", label: "Jobs, CSV & Audit", icon: Cpu },
     { key: "coupons", label: "Coupons", icon: Tag },
     { key: "customers", label: "Customers", icon: Users },
     { key: "banners", label: "Banners & Content", icon: ImageIcon },
@@ -319,7 +331,7 @@ export default function AdminDashboardPage() {
           </Link>
         </div>
 
-        <nav className="flex overflow-x-auto lg:flex-col p-2 lg:p-3 gap-1">
+        <nav className="flex overflow-x-auto lg:flex-col lg:overflow-visible p-2 lg:p-3 gap-1">
           {navItems.map((item) => {
             const Icon = item.icon;
             return (
@@ -342,7 +354,7 @@ export default function AdminDashboardPage() {
       </aside>
 
       {/* Main Content */}
-      <div className="flex-1 p-5 sm:p-8 overflow-y-auto">
+      <div className="flex-1 min-w-0 p-5 sm:p-8 overflow-y-auto">
         {loading && !overview ? (
           <p className="text-xs text-neutral-500">Loading Admin Dashboard...</p>
         ) : (
@@ -814,6 +826,10 @@ export default function AdminDashboardPage() {
                 onReload={loadAll}
               />
             )}
+
+            {tab === "analytics" && <AdminAdvancedAnalyticsTab />}
+            {tab === "stores_loyalty" && <AdminStoresLoyaltyTab />}
+            {tab === "operations" && <AdminOperationsTab />}
           </>
         )}
       </div>

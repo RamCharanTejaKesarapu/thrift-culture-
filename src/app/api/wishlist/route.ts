@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { requireUser, verifySameOrigin } from "@/lib/auth";
 import { apiError, handleApiError } from "@/lib/api-utils";
+import { recordAnalyticsEvent } from "@/lib/analytics";
 
 export async function GET() {
   try {
@@ -46,8 +47,19 @@ export async function POST(request: Request) {
       return NextResponse.json({ wishlisted: false });
     }
 
+    const product = await prisma.product.findUnique({
+      where: { id: productId },
+      select: { id: true, basePrice: true },
+    });
+    if (!product) return apiError("Product not found", 404);
+
     await prisma.wishlist.create({
-      data: { userId: user.id, productId },
+      data: { userId: user.id, productId, priceAtAdd: product.basePrice },
+    });
+    await recordAnalyticsEvent({
+      eventType: "WISHLIST_ADD",
+      userId: user.id,
+      productId,
     });
     return NextResponse.json({ wishlisted: true }, { status: 201 });
   } catch (err) {

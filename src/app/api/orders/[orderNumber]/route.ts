@@ -20,6 +20,16 @@ export async function GET(
         payments: true,
         returns: true,
         coupon: { select: { code: true } },
+        pickupStore: {
+          select: {
+            id: true,
+            name: true,
+            slug: true,
+            city: true,
+            address: true,
+            openingHours: true,
+          },
+        },
       },
     });
 

@@ -5,7 +5,11 @@ import Link from "next/link";
 import { useParams, useSearchParams } from "next/navigation";
 import {
   CheckCircle2,
+  Gift,
+  LifeBuoy,
+  MapPin,
   Package,
+  Printer,
   RefreshCw,
   Truck,
   XCircle,
@@ -32,6 +36,24 @@ interface OrderDetail {
   shippingCost: number;
   taxAmount: number;
   totalAmount: number;
+  fulfillmentType?: string;
+  pickupCode?: string | null;
+  pickupStatus?: string | null;
+  pickupStore?: {
+    name: string;
+    slug: string;
+    city: string;
+    address: string;
+    openingHours: string;
+  } | null;
+  isGift?: boolean;
+  giftWrap?: boolean;
+  giftWrapCost?: number;
+  giftMessage?: string | null;
+  giftCardAmount?: number;
+  loyaltyPointsUsed?: number;
+  loyaltyDiscount?: number;
+  loyaltyPointsEarned?: number;
   trackingNumber: string | null;
   courierName: string | null;
   estimatedDelivery: string | null;
@@ -72,6 +94,7 @@ function OrderTrackingInner() {
   const isSuccess = searchParams.get("success") === "1";
   const emailParam = searchParams.get("email") || "";
   const { showToast } = useStore();
+  const [giftReceiptMode, setGiftReceiptMode] = useState(searchParams.get("gift") === "1");
 
   const [order, setOrder] = useState<OrderDetail | null>(null);
   const [loading, setLoading] = useState(true);
@@ -207,7 +230,27 @@ function OrderTrackingInner() {
           </p>
         </div>
 
-        <div className="flex gap-2.5">
+        <div className="flex flex-wrap gap-2.5">
+          {(order.isGift || order.giftWrap) && (
+            <button
+              type="button"
+              onClick={() => setGiftReceiptMode((v) => !v)}
+              className={`inline-flex items-center gap-1.5 border px-4 py-2 text-xs font-semibold uppercase ${
+                giftReceiptMode
+                  ? "border-[#0A0A0A] bg-[#0A0A0A] text-[#F5F0E6]"
+                  : "border-neutral-300 hover:border-[#0A0A0A]"
+              }`}
+            >
+              <Printer className="h-3.5 w-3.5" />
+              {giftReceiptMode ? "Standard Receipt" : "Gift Receipt"}
+            </button>
+          )}
+          <Link
+            href={`/support?order=${encodeURIComponent(order.orderNumber)}`}
+            className="inline-flex items-center gap-1.5 border border-neutral-300 px-4 py-2 text-xs font-semibold uppercase hover:border-[#0A0A0A]"
+          >
+            <LifeBuoy className="h-3.5 w-3.5" /> Report Issue
+          </Link>
           {canCancel && (
             <button
               type="button"
@@ -280,7 +323,45 @@ function OrderTrackingInner() {
             </span>
           </div>
         )}
+
+        {order.fulfillmentType === "CLICK_AND_COLLECT" && (
+          <div className="mt-5 flex flex-wrap items-center justify-between gap-3 border-t border-neutral-200 pt-4 text-xs">
+            <div className="flex items-center gap-2">
+              <MapPin className="h-4 w-4 text-[#0A0A0A]" />
+              <span>
+                Click &amp; Collect at{" "}
+                <strong>{order.pickupStore?.name || "Flagship Store"}</strong> ·
+                Status: <strong>{order.pickupStatus || "PREPARING"}</strong>
+              </span>
+            </div>
+            {order.pickupCode && (
+              <span className="bg-[#0A0A0A] px-3 py-1 font-mono text-xs font-bold text-[#F5F0E6]">
+                PICKUP CODE: {order.pickupCode}
+              </span>
+            )}
+          </div>
+        )}
       </div>
+
+      {giftReceiptMode && (
+        <div className="mb-6 flex items-center justify-between border border-[#0A0A0A] bg-[#F5F0E6]/60 p-4 text-xs">
+          <div>
+            <p className="font-bold uppercase tracking-wider">
+              Gift Receipt View (Prices Hidden)
+            </p>
+            <p className="text-neutral-600">
+              Recipient copy ready to print or forward without revealing payment totals.
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={() => window.print()}
+            className="bg-[#0A0A0A] px-4 py-2 text-[11px] font-bold text-[#F5F0E6] uppercase"
+          >
+            Print Copy
+          </button>
+        </div>
+      )}
 
       {/* Items & Totals */}
       <div className="grid grid-cols-1 gap-8 md:grid-cols-12">
@@ -305,7 +386,9 @@ function OrderTrackingInner() {
                     {item.sku}
                   </p>
                 </div>
-                <span className="font-bold">{formatPrice(item.totalPrice)}</span>
+                <span className="font-bold">
+                  {giftReceiptMode ? "GIFT ITEM" : formatPrice(item.totalPrice)}
+                </span>
               </div>
             ))}
           </div>
@@ -337,46 +420,106 @@ function OrderTrackingInner() {
         <div className="md:col-span-4 space-y-6">
           <div className="border border-neutral-200 p-5 text-xs">
             <h3 className="font-bold tracking-wider uppercase flex items-center gap-1.5">
-              <Package className="h-4 w-4" /> Delivery Address
+              {order.fulfillmentType === "CLICK_AND_COLLECT" ? (
+                <>
+                  <MapPin className="h-4 w-4" /> Store Pickup Location
+                </>
+              ) : (
+                <>
+                  <Package className="h-4 w-4" /> Delivery Address
+                </>
+              )}
             </h3>
-            <p className="mt-3 font-semibold">{order.shippingFullName}</p>
-            <p className="text-neutral-600">{order.shippingLine1}</p>
-            {order.shippingLine2 && (
-              <p className="text-neutral-600">{order.shippingLine2}</p>
+            {order.fulfillmentType === "CLICK_AND_COLLECT" && order.pickupStore ? (
+              <div className="mt-3 space-y-1">
+                <p className="font-semibold">{order.pickupStore.name}</p>
+                <p className="text-neutral-600">{order.pickupStore.address}</p>
+                <p className="text-neutral-600">{order.pickupStore.city}</p>
+                <p className="text-neutral-500">{order.pickupStore.openingHours}</p>
+              </div>
+            ) : (
+              <>
+                <p className="mt-3 font-semibold">{order.shippingFullName}</p>
+                <p className="text-neutral-600">{order.shippingLine1}</p>
+                {order.shippingLine2 && (
+                  <p className="text-neutral-600">{order.shippingLine2}</p>
+                )}
+                <p className="text-neutral-600">
+                  {order.shippingCity}, {order.shippingState} — {order.shippingPostalCode}
+                </p>
+                <p className="mt-1 text-neutral-500">{order.shippingPhone}</p>
+              </>
             )}
-            <p className="text-neutral-600">
-              {order.shippingCity}, {order.shippingState} — {order.shippingPostalCode}
-            </p>
-            <p className="mt-1 text-neutral-500">{order.shippingPhone}</p>
           </div>
 
-          <div className="border border-neutral-200 bg-[#F7F7F5] p-5 text-xs space-y-2">
-            <h3 className="font-bold tracking-wider uppercase">Payment Summary</h3>
-            <div className="flex justify-between pt-2">
-              <span>Subtotal</span>
-              <span>{formatPrice(order.subtotal)}</span>
+          {(order.isGift || order.giftWrap || order.giftMessage) && (
+            <div className="border border-neutral-200 bg-[#F5F0E6]/45 p-5 text-xs space-y-1.5">
+              <h3 className="font-bold tracking-wider uppercase flex items-center gap-1.5">
+                <Gift className="h-4 w-4" /> Gift Order Details
+              </h3>
+              {order.giftWrap && (
+                <p className="font-semibold text-emerald-700">
+                  Signature Linen Gift Wrap Included
+                </p>
+              )}
+              {order.giftMessage && (
+                <p className="italic text-neutral-700">&ldquo;{order.giftMessage}&rdquo;</p>
+              )}
             </div>
-            {order.discountAmount > 0 && (
-              <div className="flex justify-between text-[#E50010]">
-                <span>Discount</span>
-                <span>-{formatPrice(order.discountAmount)}</span>
+          )}
+
+          {!giftReceiptMode && (
+            <div className="border border-neutral-200 bg-[#F7F7F5] p-5 text-xs space-y-2">
+              <h3 className="font-bold tracking-wider uppercase">Payment Summary</h3>
+              <div className="flex justify-between pt-2">
+                <span>Subtotal</span>
+                <span>{formatPrice(order.subtotal)}</span>
               </div>
-            )}
-            <div className="flex justify-between">
-              <span>Shipping</span>
-              <span>
-                {order.shippingCost === 0 ? "FREE" : formatPrice(order.shippingCost)}
-              </span>
+              {order.discountAmount > 0 && (
+                <div className="flex justify-between text-[#E50010]">
+                  <span>Discount</span>
+                  <span>-{formatPrice(order.discountAmount)}</span>
+                </div>
+              )}
+              {(order.giftWrapCost ?? 0) > 0 && (
+                <div className="flex justify-between">
+                  <span>Gift Wrap</span>
+                  <span>{formatPrice(order.giftWrapCost!)}</span>
+                </div>
+              )}
+              {(order.giftCardAmount ?? 0) > 0 && (
+                <div className="flex justify-between text-emerald-700 font-semibold">
+                  <span>Gift Card Redeemed</span>
+                  <span>-{formatPrice(order.giftCardAmount!)}</span>
+                </div>
+              )}
+              {(order.loyaltyPointsUsed ?? 0) > 0 && (
+                <div className="flex justify-between text-emerald-700 font-semibold">
+                  <span>Loyalty Points Redeemed</span>
+                  <span>-{formatPrice(order.loyaltyDiscount ?? order.loyaltyPointsUsed!)}</span>
+                </div>
+              )}
+              <div className="flex justify-between">
+                <span>Shipping</span>
+                <span>
+                  {order.shippingCost === 0 ? "FREE" : formatPrice(order.shippingCost)}
+                </span>
+              </div>
+              <div className="flex justify-between text-neutral-500">
+                <span>GST Included</span>
+                <span>{formatPrice(order.taxAmount)}</span>
+              </div>
+              <div className="flex justify-between border-t border-neutral-300 pt-2 text-sm font-bold">
+                <span>Total</span>
+                <span>{formatPrice(order.totalAmount)}</span>
+              </div>
+              {(order.loyaltyPointsEarned ?? 0) > 0 && (
+                <p className="pt-1 text-[11px] font-semibold text-emerald-700">
+                  Circle Points Earned: +{order.loyaltyPointsEarned} pts
+                </p>
+              )}
             </div>
-            <div className="flex justify-between text-neutral-500">
-              <span>GST Included</span>
-              <span>{formatPrice(order.taxAmount)}</span>
-            </div>
-            <div className="flex justify-between border-t border-neutral-300 pt-2 text-sm font-bold">
-              <span>Total</span>
-              <span>{formatPrice(order.totalAmount)}</span>
-            </div>
-          </div>
+          )}
         </div>
       </div>
 

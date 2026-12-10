@@ -3,7 +3,16 @@
 import React, { useEffect, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { CheckCircle2, CreditCard, Lock, ShieldCheck, Truck } from "lucide-react";
+import {
+  Award,
+  CheckCircle2,
+  CreditCard,
+  Gift,
+  Lock,
+  MapPin,
+  ShieldCheck,
+  Truck,
+} from "lucide-react";
 import { useStore } from "@/context/StoreContext";
 import { formatPrice } from "@/lib/currency";
 
@@ -35,8 +44,14 @@ declare global {
 }
 
 export default function CheckoutPage() {
-  const { user, loadingAuth, cart, refreshStore, showToast } = useStore();
+  const { user, loadingAuth, cart, refreshStore, showToast, trackEvent } = useStore();
   const router = useRouter();
+
+  const [fulfillmentType, setFulfillmentType] = useState<"DELIVERY" | "CLICK_AND_COLLECT">("DELIVERY");
+  const [stores, setStores] = useState<
+    Array<{ id: string; name: string; city: string; address: string; openingHours: string }>
+  >([]);
+  const [pickupStoreId, setPickupStoreId] = useState("");
 
   const [addresses, setAddresses] = useState<SavedAddress[]>([]);
   const [selectedAddressId, setSelectedAddressId] = useState<string>("");
@@ -50,6 +65,18 @@ export default function CheckoutPage() {
   const [stateName, setStateName] = useState("");
   const [postalCode, setPostalCode] = useState("");
 
+  // Gifting & Rewards state
+  const [isGift, setIsGift] = useState(false);
+  const [giftWrap, setGiftWrap] = useState(false);
+  const [giftMessage, setGiftMessage] = useState("");
+  const [giftCardInput, setGiftCardInput] = useState("");
+  const [verifiedGiftCard, setVerifiedGiftCard] = useState<{
+    code: string;
+    currentBalance: number;
+  } | null>(null);
+  const [availableLoyaltyPts, setAvailableLoyaltyPts] = useState(0);
+  const [loyaltyPtsToUse, setLoyaltyPtsToUse] = useState(0);
+
   const [paymentMethod, setPaymentMethod] = useState<
     "SANDBOX_UPI" | "SANDBOX_CARD" | "RAZORPAY" | "COD"
   >("SANDBOX_UPI");
@@ -60,10 +87,17 @@ export default function CheckoutPage() {
 
   useEffect(() => {
     if (!user) return;
-    fetch("/api/account/addresses")
-      .then((r) => r.json())
-      .then((d) => {
-        const list: SavedAddress[] = d.addresses || [];
+    let active = true;
+    trackEvent("CHECKOUT_START", { metadata: { itemCount: cart.itemCount } });
+
+    Promise.all([
+      fetch("/api/account/addresses").then((r) => (r.ok ? r.json() : { addresses: [] })),
+      fetch("/api/stores").then((r) => (r.ok ? r.json() : { stores: [] })),
+      fetch("/api/loyalty").then((r) => (r.ok ? r.json() : null)),
+    ])
+      .then(([addrData, storeData, loyaltyData]) => {
+        if (!active) return;
+        const list: SavedAddress[] = addrData.addresses || [];
         setAddresses(list);
         if (list.length > 0) {
           const def = list.find((a) => a.isDefault) || list[0];
@@ -73,9 +107,20 @@ export default function CheckoutPage() {
           setFullName(user.name || "");
           setPhone(user.phone || "");
         }
+        const stList = storeData.stores || [];
+        setStores(stList);
+        if (stList.length > 0) setPickupStoreId(stList[0].id);
+
+        if (loyaltyData?.account?.pointsBalance) {
+          setAvailableLoyaltyPts(loyaltyData.account.pointsBalance);
+        }
       })
       .catch(() => {});
-  }, [user]);
+
+    return () => {
+      active = false;
+    };
+  }, [user, cart.itemCount, trackEvent]);
 
   if (loadingAuth) {
     return (
@@ -181,6 +226,27 @@ export default function CheckoutPage() {
     rzp.open();
   }
 
+  async function handleVerifyGiftCard() {
+    if (!giftCardInput.trim()) return;
+    const res = await fetch(
+      `/api/gift-cards?code=${encodeURIComponent(giftCardInput.trim())}`
+    );
+    const data = await res.json();
+    if (!res.ok) {
+      showToast(data.error || "Invalid or inactive gift card", "error");
+      setVerifiedGiftCard(null);
+    } else {
+      setVerifiedGiftCard({
+        code: data.giftCard.code,
+        currentBalance: data.giftCard.currentBalance,
+      });
+      showToast(
+        `Gift Card ${data.giftCard.code} verified (₹${data.giftCard.currentBalance})`,
+        "success"
+      );
+    }
+  }
+
   async function handlePlaceOrder(e: React.FormEvent) {
     e.preventDefault();
     setPlacing(true);
@@ -189,23 +255,32 @@ export default function CheckoutPage() {
         paymentMethod,
         notes,
         couponCode: cart.couponCode || "",
+        fulfillmentType,
+        pickupStoreId: fulfillmentType === "CLICK_AND_COLLECT" ? pickupStoreId : undefined,
+        isGift,
+        giftWrap,
+        giftMessage: giftMessage.trim() || undefined,
+        giftCardCode: verifiedGiftCard?.code || undefined,
+        loyaltyPointsToUse: loyaltyPtsToUse > 0 ? loyaltyPtsToUse : undefined,
       };
 
-      if (!useNewAddress && selectedAddressId) {
-        payload.addressId = selectedAddressId;
-      } else {
-        payload.shippingAddress = {
-          label: "Delivery",
-          fullName,
-          phone,
-          line1,
-          line2,
-          city,
-          state: stateName,
-          postalCode,
-          country: "India",
-          isDefault: addresses.length === 0,
-        };
+      if (fulfillmentType === "DELIVERY") {
+        if (!useNewAddress && selectedAddressId) {
+          payload.addressId = selectedAddressId;
+        } else {
+          payload.shippingAddress = {
+            label: "Delivery",
+            fullName,
+            phone,
+            line1,
+            line2,
+            city,
+            state: stateName,
+            postalCode,
+            country: "India",
+            isDefault: addresses.length === 0,
+          };
+        }
       }
 
       const res = await fetch("/api/checkout", {
@@ -271,32 +346,120 @@ export default function CheckoutPage() {
     }
   }
 
+  const effectiveShipping = fulfillmentType === "CLICK_AND_COLLECT" ? 0 : cart.shippingCost;
+  const giftWrapFee = giftWrap ? 99 : 0;
+  const preCreditsTotal = Math.max(0, cart.subtotal - cart.discountAmount + effectiveShipping + giftWrapFee);
+  const giftCardCredit = verifiedGiftCard
+    ? Math.min(verifiedGiftCard.currentBalance, preCreditsTotal)
+    : 0;
+  const maxUsablePts = Math.min(availableLoyaltyPts, Math.max(0, preCreditsTotal - giftCardCredit));
+  const appliedLoyaltyCredit = Math.min(loyaltyPtsToUse, maxUsablePts);
+  const finalEstimatedPayable = Math.max(
+    0,
+    preCreditsTotal - giftCardCredit - appliedLoyaltyCredit
+  );
+
   return (
     <div className="mx-auto max-w-[1440px] px-4 py-10 sm:px-6 lg:px-8">
-      <h1 className="text-3xl font-bold tracking-[0.08em] uppercase">Checkout</h1>
+      <div className="flex flex-col gap-4 border-b border-neutral-200 pb-6 sm:flex-row sm:items-end sm:justify-between">
+        <h1 className="text-3xl font-bold tracking-[0.08em] uppercase">Checkout</h1>
+        <ol className="flex items-center gap-3 text-[11px] font-bold tracking-wider uppercase text-neutral-500">
+          <li className="text-[#0A0A0A]">1. Fulfillment</li>
+          <li>→</li>
+          <li className="text-[#0A0A0A]">2. Gifting &amp; Rewards</li>
+          <li>→</li>
+          <li className="text-[#0A0A0A]">3. Secure Payment</li>
+        </ol>
+      </div>
 
       <form
         onSubmit={handlePlaceOrder}
         className="mt-8 grid grid-cols-1 gap-10 lg:grid-cols-12"
       >
-        {/* Left: Shipping + Payment */}
+        {/* Left: Fulfillment + Gifting + Payment */}
         <div className="lg:col-span-8 space-y-8">
-          {/* Address Section */}
+          {/* Fulfillment Section */}
           <section className="border border-neutral-200 p-6">
-            <div className="flex items-center justify-between">
+            <div className="flex flex-wrap items-center justify-between gap-3">
               <h2 className="text-sm font-bold tracking-[0.14em] uppercase">
-                1. Delivery Address (India)
+                1. Fulfillment Method
               </h2>
-              {addresses.length > 0 && (
+              <div className="flex gap-2">
                 <button
                   type="button"
-                  onClick={() => setUseNewAddress((v) => !v)}
-                  className="text-xs font-semibold underline"
+                  onClick={() => setFulfillmentType("DELIVERY")}
+                  className={`inline-flex items-center gap-1.5 px-4 py-2 text-xs font-bold uppercase ${
+                    fulfillmentType === "DELIVERY"
+                      ? "bg-[#0A0A0A] text-[#F5F0E6]"
+                      : "border border-neutral-300 text-[#0A0A0A]"
+                  }`}
                 >
-                  {useNewAddress ? "Use saved address" : "+ Add new address"}
+                  <Truck className="h-3.5 w-3.5" /> Doorstep Delivery
                 </button>
-              )}
+                <button
+                  type="button"
+                  onClick={() => setFulfillmentType("CLICK_AND_COLLECT")}
+                  className={`inline-flex items-center gap-1.5 px-4 py-2 text-xs font-bold uppercase ${
+                    fulfillmentType === "CLICK_AND_COLLECT"
+                      ? "bg-[#0A0A0A] text-[#F5F0E6]"
+                      : "border border-neutral-300 text-[#0A0A0A]"
+                  }`}
+                >
+                  <MapPin className="h-3.5 w-3.5" /> Click &amp; Collect
+                </button>
+              </div>
             </div>
+
+            {fulfillmentType === "CLICK_AND_COLLECT" ? (
+              <div className="mt-5 space-y-3">
+                <p className="text-xs text-neutral-600">
+                  Collect free of charge from a Thrift Culture Indian flagship studio. You&apos;ll receive a unique 6-character Pickup Code on your order confirmation.
+                </p>
+                <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                  {stores.map((st) => (
+                    <label
+                      key={st.id}
+                      className={`cursor-pointer border p-4 text-xs transition ${
+                        pickupStoreId === st.id
+                          ? "border-[#0A0A0A] bg-[#F5F0E6]/50"
+                          : "border-neutral-200 hover:border-neutral-400"
+                      }`}
+                    >
+                      <div className="flex items-center justify-between">
+                        <span className="font-bold uppercase">{st.name}</span>
+                        <input
+                          type="radio"
+                          name="pickupStore"
+                          checked={pickupStoreId === st.id}
+                          onChange={() => setPickupStoreId(st.id)}
+                        />
+                      </div>
+                      <p className="mt-1 text-neutral-600">
+                        {st.address}, {st.city}
+                      </p>
+                      <p className="mt-1 text-[11px] text-emerald-700 font-semibold">
+                        Free Pickup &bull; {st.openingHours}
+                      </p>
+                    </label>
+                  ))}
+                </div>
+              </div>
+            ) : (
+              <div>
+                <div className="mt-4 flex items-center justify-between">
+                  <span className="text-xs font-semibold uppercase text-neutral-500">
+                    Delivery Address (India)
+                  </span>
+                  {addresses.length > 0 && (
+                    <button
+                      type="button"
+                      onClick={() => setUseNewAddress((v) => !v)}
+                      className="text-xs font-semibold underline"
+                    >
+                      {useNewAddress ? "Use saved address" : "+ Add new address"}
+                    </button>
+                  )}
+                </div>
 
             {!useNewAddress && addresses.length > 0 ? (
               <div className="mt-4 grid grid-cols-1 gap-3 sm:grid-cols-2">
@@ -380,12 +543,133 @@ export default function CheckoutPage() {
                 />
               </div>
             )}
+              </div>
+            )}
+          </section>
+
+          {/* Gifting, Gift Card & Loyalty Redemption */}
+          <section className="border border-neutral-200 p-6 space-y-5">
+            <h2 className="text-sm font-bold tracking-[0.14em] uppercase">
+              2. Gifting, Gift Cards &amp; Circle Points
+            </h2>
+
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+              <label className="flex items-start gap-2.5 border border-neutral-200 p-3 text-xs cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={isGift}
+                  onChange={(e) => setIsGift(e.target.checked)}
+                  className="mt-0.5 accent-[#0A0A0A]"
+                />
+                <div>
+                  <span className="font-bold uppercase flex items-center gap-1">
+                    <Gift className="h-3.5 w-3.5" /> This Is A Gift
+                  </span>
+                  <span className="text-neutral-500">
+                    Generates price-free Gift Receipt option on order page
+                  </span>
+                </div>
+              </label>
+
+              <label className="flex items-start gap-2.5 border border-neutral-200 p-3 text-xs cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={giftWrap}
+                  onChange={(e) => {
+                    setGiftWrap(e.target.checked);
+                    if (e.target.checked) setIsGift(true);
+                  }}
+                  className="mt-0.5 accent-[#0A0A0A]"
+                />
+                <div>
+                  <span className="font-bold uppercase">Signature Gift Wrap (+₹99)</span>
+                  <span className="block text-neutral-500">
+                    Recycled organic linen pouch &amp; embossed note card
+                  </span>
+                </div>
+              </label>
+            </div>
+
+            {isGift && (
+              <textarea
+                rows={2}
+                value={giftMessage}
+                onChange={(e) => setGiftMessage(e.target.value)}
+                placeholder="Write a personal gift message to include in the parcel..."
+                className="w-full border border-neutral-300 px-3 py-2 text-xs outline-none focus:border-[#0A0A0A]"
+              />
+            )}
+
+            <div className="grid grid-cols-1 gap-4 border-t border-neutral-200 pt-4 sm:grid-cols-2">
+              <div>
+                <label className="block text-[11px] font-bold uppercase text-neutral-600">
+                  Redeem Digital Gift Card
+                </label>
+                <div className="mt-1.5 flex gap-2">
+                  <input
+                    type="text"
+                    value={giftCardInput}
+                    onChange={(e) => setGiftCardInput(e.target.value)}
+                    placeholder="TC-GIFT-2026-1000"
+                    className="flex-1 border border-neutral-300 px-3 py-2 text-xs font-mono uppercase outline-none focus:border-[#0A0A0A]"
+                  />
+                  <button
+                    type="button"
+                    onClick={handleVerifyGiftCard}
+                    className="bg-[#0A0A0A] px-3.5 py-2 text-[11px] font-bold text-[#F5F0E6] uppercase"
+                  >
+                    Apply
+                  </button>
+                </div>
+                {verifiedGiftCard && (
+                  <p className="mt-1 text-[11px] font-semibold text-emerald-700">
+                    Active credit: {formatPrice(verifiedGiftCard.currentBalance)} (Applying{" "}
+                    {formatPrice(giftCardCredit)})
+                  </p>
+                )}
+              </div>
+
+              <div>
+                <label className="flex items-center justify-between text-[11px] font-bold uppercase text-neutral-600">
+                  <span className="inline-flex items-center gap-1">
+                    <Award className="h-3.5 w-3.5" /> Redeem Circle Points
+                  </span>
+                  <span>Balance: {availableLoyaltyPts} pts</span>
+                </label>
+                <div className="mt-1.5 flex gap-2">
+                  <input
+                    type="number"
+                    min={0}
+                    max={maxUsablePts}
+                    value={loyaltyPtsToUse}
+                    onChange={(e) =>
+                      setLoyaltyPtsToUse(
+                        Math.max(0, Math.min(maxUsablePts, Number(e.target.value) || 0))
+                      )
+                    }
+                    className="flex-1 border border-neutral-300 px-3 py-2 text-xs outline-none focus:border-[#0A0A0A]"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => setLoyaltyPtsToUse(maxUsablePts)}
+                    className="border border-[#0A0A0A] px-3 py-2 text-[11px] font-bold uppercase hover:bg-neutral-50"
+                  >
+                    Max
+                  </button>
+                </div>
+                {appliedLoyaltyCredit > 0 && (
+                  <p className="mt-1 text-[11px] font-semibold text-emerald-700">
+                    Redeeming {appliedLoyaltyCredit} pts (-{formatPrice(appliedLoyaltyCredit)})
+                  </p>
+                )}
+              </div>
+            </div>
           </section>
 
           {/* Payment Method Section */}
           <section className="border border-neutral-200 p-6">
             <h2 className="text-sm font-bold tracking-[0.14em] uppercase">
-              2. Payment Method
+              3. Payment Method
             </h2>
             <p className="mt-1 text-xs text-neutral-500">
               Card details are never stored on our servers. Verified cryptographic signature check.
@@ -517,21 +801,48 @@ export default function CheckoutPage() {
                 </div>
               )}
               <div className="flex justify-between">
-                <span>Shipping</span>
                 <span>
-                  {cart.shippingCost === 0
+                  {fulfillmentType === "CLICK_AND_COLLECT"
+                    ? "Store Pickup Shipping"
+                    : "Shipping"}
+                </span>
+                <span>
+                  {effectiveShipping === 0
                     ? "FREE"
-                    : formatPrice(cart.shippingCost)}
+                    : formatPrice(effectiveShipping)}
                 </span>
               </div>
+              {giftWrapFee > 0 && (
+                <div className="flex justify-between">
+                  <span>Signature Gift Wrap</span>
+                  <span>{formatPrice(giftWrapFee)}</span>
+                </div>
+              )}
+              {giftCardCredit > 0 && (
+                <div className="flex justify-between text-emerald-700 font-semibold">
+                  <span>Gift Card ({verifiedGiftCard?.code})</span>
+                  <span>-{formatPrice(giftCardCredit)}</span>
+                </div>
+              )}
+              {appliedLoyaltyCredit > 0 && (
+                <div className="flex justify-between text-emerald-700 font-semibold">
+                  <span>Circle Points ({appliedLoyaltyCredit} pts)</span>
+                  <span>-{formatPrice(appliedLoyaltyCredit)}</span>
+                </div>
+              )}
               <div className="flex justify-between text-neutral-500">
                 <span>GST (included)</span>
                 <span>{formatPrice(cart.taxAmount)}</span>
               </div>
               <div className="flex justify-between border-t border-neutral-300 pt-3 text-base font-bold">
                 <span>Total Payable</span>
-                <span>{formatPrice(cart.totalAmount)}</span>
+                <span>{formatPrice(finalEstimatedPayable)}</span>
               </div>
+              {finalEstimatedPayable === 0 && (
+                <p className="text-[11px] font-semibold text-emerald-700">
+                  Covered in full by credits — confirms immediately!
+                </p>
+              )}
             </div>
 
             <button

@@ -3,6 +3,7 @@ import Link from "next/link";
 import { ArrowRight, RefreshCw, ShieldCheck, Sparkles, Truck } from "lucide-react";
 import { prisma } from "@/lib/prisma";
 import { ProductCard } from "@/components/ProductCard";
+import { PersonalizedHomeRail } from "@/components/PersonalizedHomeRail";
 
 export const dynamic = "force-dynamic";
 
@@ -306,7 +307,10 @@ export default async function HomePage() {
         </section>
       )}
 
-      {/* 8. Brand Philosophy Editorial Banner featuring full Thrift Culture logo */}
+      {/* 8. Personalized AI Feed, Editorial Lookbooks & Recently Viewed */}
+      <PersonalizedHomeRail />
+
+      {/* 9. Brand Philosophy Editorial Banner featuring full Thrift Culture logo */}
       {editorialBanner && (
         <section className="bg-[#0A0A0A] text-[#F5F0E6]">
           <div className="mx-auto grid max-w-[1440px] grid-cols-1 items-center gap-10 px-4 py-16 sm:px-6 lg:grid-cols-2 lg:px-8">

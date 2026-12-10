@@ -8,6 +8,8 @@ import {
   sendOrderConfirmationEmail,
   sendPaymentConfirmationEmail,
 } from "@/lib/email";
+import { awardPurchasePointsTx } from "@/lib/loyalty";
+import { recordAnalyticsEvent } from "@/lib/analytics";
 
 export async function POST(request: Request) {
   try {
@@ -101,21 +103,37 @@ export async function POST(request: Request) {
         include: { items: true },
       });
 
-      for (const item of order.items) {
-        if (item.variantId) {
-          const inv = await tx.inventory.findUnique({
-            where: { variantId: item.variantId },
-          });
-          if (inv) {
-            await tx.inventory.update({
+      if (order.fulfillmentType !== "CLICK_AND_COLLECT") {
+        for (const item of order.items) {
+          if (item.variantId) {
+            const inv = await tx.inventory.findUnique({
               where: { variantId: item.variantId },
-              data: {
-                quantity: Math.max(0, inv.quantity - item.quantity),
-                reserved: Math.max(0, inv.reserved - item.quantity),
-              },
             });
+            if (inv) {
+              await tx.inventory.update({
+                where: { variantId: item.variantId },
+                data: {
+                  quantity: Math.max(0, inv.quantity - item.quantity),
+                  reserved: Math.max(0, inv.reserved - item.quantity),
+                },
+              });
+            }
           }
         }
+      }
+
+      const earnedPts = await awardPurchasePointsTx(tx, {
+        userId: user.id,
+        orderId: order.id,
+        orderNumber: order.orderNumber,
+        paidAmount: order.totalAmount,
+      });
+
+      if (earnedPts > 0) {
+        await tx.order.update({
+          where: { id: order.id },
+          data: { loyaltyPointsEarned: earnedPts },
+        });
       }
 
       if (order.couponId) {
@@ -135,6 +153,13 @@ export async function POST(request: Request) {
       }
 
       return upd;
+    });
+
+    await recordAnalyticsEvent({
+      eventType: "PURCHASE_COMPLETE",
+      userId: user.id,
+      orderId: updatedOrder.id,
+      metadata: { totalAmount: updatedOrder.totalAmount },
     });
 
     await Promise.all([

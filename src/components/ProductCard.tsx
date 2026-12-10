@@ -2,7 +2,7 @@
 
 import React, { useState } from "react";
 import Link from "next/link";
-import { Heart, ShoppingBag } from "lucide-react";
+import { Heart, Scale, ShoppingBag } from "lucide-react";
 import { useStore } from "@/context/StoreContext";
 import { formatPrice } from "@/lib/currency";
 
@@ -25,15 +25,17 @@ export interface ProductCardData {
 }
 
 export function ProductCard({ product }: { product: ProductCardData }) {
-  const { wishlistIds, toggleWishlist, addToCart } = useStore();
+  const { wishlistIds, toggleWishlist, compareIds, toggleCompare, addToCart, trackEvent } =
+    useStore();
   const [addingVariant, setAddingVariant] = useState<string | null>(null);
   const isWishlisted = wishlistIds.includes(product.id);
+  const isCompared = compareIds.includes(product.id);
 
   const primaryImg =
-    product.images.find((i) => i.isPrimary)?.url ||
-    product.images[0]?.url ||
+    product.images.find((i) => i.isPrimary)?.url?.trim() ||
+    product.images[0]?.url?.trim() ||
     "/images/prod-burgundy-sweatshirt.jpg";
-  const secondaryImg = product.images[1]?.url || primaryImg;
+  const secondaryImg = product.images[1]?.url?.trim() || primaryImg;
 
   const uniqueColors = Array.from(
     new Map(product.variants.map((v) => [v.color.id, v.color])).values()
@@ -43,7 +45,6 @@ export function ProductCard({ product }: { product: ProductCardData }) {
     .filter((v) => (v.inventory?.quantity ?? 0) - (v.inventory?.reserved ?? 0) > 0)
     .sort((a, b) => a.size.sortOrder - b.size.sortOrder);
 
-  // Deduplicate sizes for quick-add hover bar
   const quickSizes = Array.from(
     new Map(availableVariants.map((v) => [v.size.code, v])).values()
   ).slice(0, 5);
@@ -61,19 +62,26 @@ export function ProductCard({ product }: { product: ProductCardData }) {
   }
 
   return (
-    <div className="group flex flex-col">
-      {/* Studio Image Container */}
+    <article className="group flex flex-col">
       <div className="relative aspect-[3/4] w-full overflow-hidden bg-[#F7F7F5]">
-        <Link href={`/product/${product.slug}`} className="block h-full w-full">
+        <Link
+          href={`/product/${product.slug}`}
+          onClick={() => trackEvent("PRODUCT_CLICK", { productId: product.id })}
+          className="block h-full w-full"
+        >
           <img
             src={primaryImg}
             alt={product.title}
+            loading="lazy"
+            decoding="async"
             className="h-full w-full object-cover transition-transform duration-500 group-hover:scale-105"
           />
           {secondaryImg !== primaryImg && (
             <img
               src={secondaryImg}
-              alt={product.title}
+              alt={`${product.title} alternate view`}
+              loading="lazy"
+              decoding="async"
               className="absolute inset-0 h-full w-full object-cover opacity-0 transition-opacity duration-500 group-hover:opacity-100"
             />
           )}
@@ -98,23 +106,38 @@ export function ProductCard({ product }: { product: ProductCardData }) {
           )}
         </div>
 
-        {/* Wishlist Toggle */}
-        <button
-          type="button"
-          onClick={() => toggleWishlist(product.id)}
-          aria-label={isWishlisted ? "Remove from wishlist" : "Save to wishlist"}
-          className="absolute top-2.5 right-2.5 flex h-8 w-8 items-center justify-center rounded-full bg-white/90 text-[#0A0A0A] shadow-sm transition hover:bg-white"
-        >
-          <Heart
-            className={`h-4 w-4 ${
-              isWishlisted ? "fill-[#E50010] text-[#E50010]" : "text-[#0A0A0A]"
+        {/* Wishlist & Compare Controls */}
+        <div className="absolute top-2.5 right-2.5 flex flex-col gap-1.5">
+          <button
+            type="button"
+            onClick={() => toggleWishlist(product.id)}
+            aria-label={isWishlisted ? "Remove from wishlist" : "Save to wishlist"}
+            className="flex h-8 w-8 items-center justify-center rounded-full bg-white/90 text-[#0A0A0A] shadow-sm transition hover:bg-white focus-visible:outline-2 focus-visible:outline-[#0A0A0A]"
+          >
+            <Heart
+              className={`h-4 w-4 ${
+                isWishlisted ? "fill-[#E50010] text-[#E50010]" : "text-[#0A0A0A]"
+              }`}
+            />
+          </button>
+          <button
+            type="button"
+            onClick={() => toggleCompare(product.id)}
+            aria-label={isCompared ? "Remove from comparison" : "Compare product"}
+            title="Compare"
+            className={`flex h-8 w-8 items-center justify-center rounded-full shadow-sm transition focus-visible:outline-2 focus-visible:outline-[#0A0A0A] ${
+              isCompared
+                ? "bg-[#0A0A0A] text-[#F5F0E6]"
+                : "bg-white/90 text-[#0A0A0A] hover:bg-white"
             }`}
-          />
-        </button>
+          >
+            <Scale className="h-3.5 w-3.5" />
+          </button>
+        </div>
 
-        {/* H&M-inspired Quick-Add Size Bar on Hover */}
+        {/* Quick-Add Size Bar */}
         {quickSizes.length > 0 && (
-          <div className="absolute inset-x-0 bottom-0 translate-y-full bg-white/95 p-2 backdrop-blur-sm transition-transform duration-200 group-hover:translate-y-0">
+          <div className="absolute inset-x-0 bottom-0 translate-y-full bg-white/95 p-2 backdrop-blur-sm transition-transform duration-200 group-hover:translate-y-0 group-focus-within:translate-y-0">
             <div className="mb-1 flex items-center justify-between text-[10px] font-semibold tracking-wider text-neutral-500 uppercase">
               <span className="flex items-center gap-1">
                 <ShoppingBag className="h-3 w-3" /> Quick Add
@@ -138,10 +161,10 @@ export function ProductCard({ product }: { product: ProductCardData }) {
         )}
       </div>
 
-      {/* Product Metadata */}
       <div className="mt-2.5 flex flex-col gap-1">
         <Link
           href={`/product/${product.slug}`}
+          onClick={() => trackEvent("PRODUCT_CLICK", { productId: product.id })}
           className="line-clamp-1 text-[13px] font-medium text-[#0A0A0A] hover:underline"
         >
           {product.title}
@@ -162,7 +185,6 @@ export function ProductCard({ product }: { product: ProductCardData }) {
           )}
         </div>
 
-        {/* Color Swatches */}
         {uniqueColors.length > 0 && (
           <div className="mt-0.5 flex items-center gap-1.5">
             {uniqueColors.map((c) => (
@@ -176,6 +198,6 @@ export function ProductCard({ product }: { product: ProductCardData }) {
           </div>
         )}
       </div>
-    </div>
+    </article>
   );
 }

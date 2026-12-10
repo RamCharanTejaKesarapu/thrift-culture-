@@ -1,5 +1,6 @@
 import { PrismaClient, UserRole, DiscountType, BannerPlacement } from "@prisma/client";
 import bcrypt from "bcryptjs";
+import { seedAdvancedFeatures } from "./seed-advanced";
 
 const prisma = new PrismaClient();
 
@@ -777,6 +778,7 @@ async function main() {
   }
 
   console.log("Seed completed successfully!");
+  await seedAdvancedFeatures(prisma);
   console.log(`Admin login: ${adminEmail} / ${adminPassword}`);
   console.log("Customer login: aanya@thriftculture.in / Customer@2026");
 }

@@ -3,11 +3,15 @@
 import React, { useEffect, useState } from "react";
 import Link from "next/link";
 import {
+  Award,
+  Gift,
   Heart,
+  MapPin,
   Menu,
   Search,
   ShieldCheck,
   ShoppingBag,
+  Sparkles,
   User,
   X,
 } from "lucide-react";
@@ -18,7 +22,7 @@ const NAV_LINKS = [
   { label: "MEN", href: "/collections/men" },
   { label: "KIDS", href: "/collections/kids" },
   { label: "NEW ARRIVALS", href: "/collections/new-arrivals" },
-  { label: "TRENDING", href: "/collections/trending" },
+  { label: "LOOKS", href: "/looks" },
   { label: "SALE", href: "/collections/sale", highlight: true },
 ];
 
@@ -35,6 +39,7 @@ export function Navbar({
     wishlistIds,
     setIsCartOpen,
     setIsSearchOpen,
+    setIsStylistOpen,
   } = useStore();
   const [mobileOpen, setMobileOpen] = useState(false);
   const [liveAnnouncement, setLiveAnnouncement] = useState({
@@ -63,26 +68,46 @@ export function Navbar({
 
   return (
     <header className="sticky top-0 z-40 w-full">
-      {/* H&M-inspired Top Promo Bar */}
-      <div className="bg-[#0A0A0A] border-b border-neutral-800 px-4 py-1.5 text-center">
-        <Link
-          href={liveAnnouncement.link}
-          className="text-[11px] font-semibold tracking-[0.16em] text-[#E50010] hover:underline uppercase"
-        >
-          {liveAnnouncement.text}
-        </Link>
+      <a
+        href="#main-content"
+        className="sr-only focus:not-sr-only focus:absolute focus:top-2 focus:left-2 focus:z-50 focus:bg-white focus:px-3 focus:py-1.5 focus:text-xs focus:font-bold focus:text-black"
+      >
+        Skip to main content
+      </a>
+
+      {/* Top Promo Bar + Omnichannel Quick Strip */}
+      <div className="bg-[#0A0A0A] border-b border-neutral-800 px-4 py-1.5">
+        <div className="mx-auto flex max-w-[1440px] items-center justify-between text-[11px]">
+          <Link
+            href={liveAnnouncement.link}
+            className="font-semibold tracking-[0.14em] text-[#E50010] hover:underline uppercase truncate"
+          >
+            {liveAnnouncement.text}
+          </Link>
+          <div className="hidden md:flex items-center gap-4 text-[10px] font-semibold tracking-wider text-neutral-400 uppercase shrink-0">
+            <Link href="/stores" className="hover:text-[#F5F0E6] inline-flex items-center gap-1">
+              <MapPin className="h-3 w-3" /> Stores
+            </Link>
+            <Link href="/membership" className="hover:text-[#F5F0E6] inline-flex items-center gap-1">
+              <Award className="h-3 w-3" /> Membership
+            </Link>
+            <Link href="/gift-cards" className="hover:text-[#F5F0E6] inline-flex items-center gap-1">
+              <Gift className="h-3 w-3" /> Gift Cards
+            </Link>
+          </div>
+        </div>
       </div>
 
       {/* Main Obsidian Navigation */}
       <div className="bg-[#0A0A0A] text-[#F5F0E6]">
         <div className="mx-auto flex h-16 max-w-[1440px] items-center justify-between px-4 sm:px-6 lg:px-8">
-          {/* Left: Mobile Trigger + TC Brand Logo + Desktop Nav */}
-          <div className="flex items-center gap-6">
+          <div className="flex items-center gap-5">
             <button
               type="button"
               onClick={() => setMobileOpen((v) => !v)}
               className="inline-flex items-center justify-center p-1.5 text-[#F5F0E6] lg:hidden"
               aria-label="Toggle Menu"
+              aria-expanded={mobileOpen}
             >
               {mobileOpen ? <X className="h-5 w-5" /> : <Menu className="h-5 w-5" />}
             </button>
@@ -103,7 +128,7 @@ export function Navbar({
               </div>
             </Link>
 
-            <nav className="hidden lg:flex items-center gap-5 ml-4">
+            <nav aria-label="Primary categories" className="hidden lg:flex items-center gap-4 ml-3">
               {NAV_LINKS.map((item) => (
                 <Link
                   key={item.href}
@@ -117,11 +142,27 @@ export function Navbar({
                   {item.label}
                 </Link>
               ))}
+              <Link
+                href="/outfit-builder"
+                className="text-[12px] font-semibold tracking-[0.14em] text-[#F5F0E6]/85 hover:text-white"
+              >
+                OUTFITS
+              </Link>
             </nav>
           </div>
 
-          {/* Right: Search, Admin (if admin), Account, Wishlist, Bag */}
-          <div className="flex items-center gap-3 sm:gap-5">
+          {/* Right Actions */}
+          <div className="flex items-center gap-3 sm:gap-4">
+            <button
+              type="button"
+              onClick={() => setIsStylistOpen(true)}
+              aria-label="Open AI Fashion Stylist"
+              className="inline-flex items-center gap-1.5 border border-[#F5F0E6]/35 px-2.5 py-1 text-[11px] font-semibold tracking-wider text-[#F5F0E6] hover:bg-[#F5F0E6] hover:text-[#0A0A0A] transition"
+            >
+              <Sparkles className="h-3.5 w-3.5 text-[#E50010]" />
+              <span className="hidden sm:inline">AI STYLIST</span>
+            </button>
+
             {isAdmin && (
               <Link
                 href="/admin"
@@ -135,7 +176,7 @@ export function Navbar({
             <button
               type="button"
               onClick={() => setIsSearchOpen(true)}
-              aria-label="Search products"
+              aria-label="Search, Visual Search & Barcode"
               className="flex items-center gap-1.5 text-[#F5F0E6] hover:text-white transition"
             >
               <Search className="h-5 w-5 stroke-[1.75]" />
@@ -184,9 +225,12 @@ export function Navbar({
           </div>
         </div>
 
-        {/* Mobile Drawer Navigation */}
+        {/* Mobile Menu */}
         {mobileOpen && (
-          <div className="border-t border-neutral-800 bg-[#0A0A0A] px-4 py-4 lg:hidden">
+          <nav
+            aria-label="Mobile navigation"
+            className="border-t border-neutral-800 bg-[#0A0A0A] px-4 py-4 lg:hidden"
+          >
             <div className="flex flex-col gap-3">
               {NAV_LINKS.map((item) => (
                 <Link
@@ -200,20 +244,48 @@ export function Navbar({
                   {item.label}
                 </Link>
               ))}
+              <Link
+                href="/outfit-builder"
+                onClick={() => setMobileOpen(false)}
+                className="py-1.5 text-sm font-semibold tracking-[0.15em] text-[#F5F0E6]"
+              >
+                OUTFIT BUILDER
+              </Link>
               <hr className="border-neutral-800 my-1" />
               <Link
-                href="/shop"
+                href="/stylist"
                 onClick={() => setMobileOpen(false)}
                 className="py-1 text-xs tracking-wider text-neutral-300"
               >
-                SHOP ALL PRODUCTS
+                AI FASHION STYLIST
               </Link>
               <Link
-                href="/track-order"
+                href="/stores"
                 onClick={() => setMobileOpen(false)}
                 className="py-1 text-xs tracking-wider text-neutral-300"
               >
-                TRACK ORDER
+                STORE LOCATOR & PICKUP
+              </Link>
+              <Link
+                href="/membership"
+                onClick={() => setMobileOpen(false)}
+                className="py-1 text-xs tracking-wider text-neutral-300"
+              >
+                LOYALTY MEMBERSHIP
+              </Link>
+              <Link
+                href="/gift-cards"
+                onClick={() => setMobileOpen(false)}
+                className="py-1 text-xs tracking-wider text-neutral-300"
+              >
+                DIGITAL GIFT CARDS
+              </Link>
+              <Link
+                href="/support"
+                onClick={() => setMobileOpen(false)}
+                className="py-1 text-xs tracking-wider text-neutral-300"
+              >
+                SUPPORT TICKETS
               </Link>
               {isAdmin && (
                 <Link
@@ -225,7 +297,7 @@ export function Navbar({
                 </Link>
               )}
             </div>
-          </div>
+          </nav>
         )}
       </div>
     </header>

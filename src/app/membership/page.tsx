@@ -1,0 +1,357 @@
+"use client";
+
+import React, { useEffect, useState } from "react";
+import Link from "next/link";
+import { Award, Copy, Gift, Sparkles, Ticket, Users } from "lucide-react";
+import { useStore } from "@/context/StoreContext";
+
+interface LoyaltyAccountData {
+  id: string;
+  tier: "ARCHIVE" | "SILVER" | "OBSIDIAN";
+  pointsBalance: number;
+  lifetimePoints: number;
+  referralCode: string;
+  lastBirthdayRewardYear: number | null;
+  transactions: Array<{
+    id: string;
+    type: string;
+    points: number;
+    description: string;
+    createdAt: string;
+  }>;
+}
+
+export default function MembershipPage() {
+  const { user, showToast } = useStore();
+  const [account, setAccount] = useState<LoyaltyAccountData | null>(null);
+  const [tierConfig, setTierConfig] = useState<{
+    SILVER_MIN: number;
+    OBSIDIAN_MIN: number;
+    INR_PER_POINT: number;
+    BIRTHDAY_BONUS: Record<string, number>;
+  } | null>(null);
+  const [referrals, setReferrals] = useState<
+    Array<{ id: string; status: string; rewardPoints: number; createdAt: string }>
+  >([]);
+  const [loading, setLoading] = useState(true);
+  const [refCodeInput, setRefCodeInput] = useState("");
+  const [birthMonthDay, setBirthMonthDay] = useState("08-15");
+  const [submitting, setSubmitting] = useState(false);
+
+  async function refreshLoyalty() {
+    const res = await fetch("/api/loyalty");
+    if (res.ok) {
+      const data = await res.json();
+      setAccount(data.account || null);
+      setTierConfig(data.tierConfig || null);
+      setReferrals(data.referrals || []);
+      if (data.birthMonthDay) setBirthMonthDay(data.birthMonthDay);
+    }
+    setLoading(false);
+  }
+
+  useEffect(() => {
+    let active = true;
+    fetch("/api/loyalty")
+      .then((r) => (r.ok ? r.json() : null))
+      .then((data) => {
+        if (!active) return;
+        if (data) {
+          setAccount(data.account || null);
+          setTierConfig(data.tierConfig || null);
+          setReferrals(data.referrals || []);
+          if (data.birthMonthDay) setBirthMonthDay(data.birthMonthDay);
+        }
+        setLoading(false);
+      })
+      .catch(() => {
+        if (active) setLoading(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, [user?.id]);
+
+  async function handleApplyReferral(e: React.FormEvent) {
+    e.preventDefault();
+    if (!refCodeInput.trim()) return;
+    setSubmitting(true);
+    try {
+      const res = await fetch("/api/loyalty/referral", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ code: refCodeInput.trim() }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        showToast(data.error || "Could not apply referral code", "error");
+      } else {
+        showToast(data.message || "Referral applied!", "success");
+        setRefCodeInput("");
+        await refreshLoyalty();
+      }
+    } finally {
+      setSubmitting(false);
+    }
+  }
+
+  async function handleClaimBirthday(e: React.FormEvent) {
+    e.preventDefault();
+    setSubmitting(true);
+    try {
+      const res = await fetch("/api/loyalty/birthday", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ birthMonthDay }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        showToast(data.error || "Could not process birthday reward", "error");
+      } else {
+        showToast(data.message || "Birthday reward updated!", "success");
+        await refreshLoyalty();
+      }
+    } finally {
+      setSubmitting(false);
+    }
+  }
+
+  const nextTier =
+    account?.tier === "ARCHIVE"
+      ? { name: "SILVER", target: tierConfig?.SILVER_MIN ?? 500 }
+      : account?.tier === "SILVER"
+        ? { name: "OBSIDIAN", target: tierConfig?.OBSIDIAN_MIN ?? 1500 }
+        : null;
+
+  return (
+    <div className="mx-auto max-w-[1440px] px-4 py-10 sm:px-6 lg:px-8">
+      {/* Header */}
+      <div className="bg-[#0A0A0A] p-8 text-[#F5F0E6] sm:p-12">
+        <div className="flex flex-col gap-6 md:flex-row md:items-center md:justify-between">
+          <div>
+            <span className="inline-flex items-center gap-1.5 text-[11px] font-bold tracking-[0.22em] text-neutral-400 uppercase">
+              <Sparkles className="h-3.5 w-3.5 text-[#F5F0E6]" />
+              Thrift Culture Circle
+            </span>
+            <h1 className="mt-2 text-3xl font-bold tracking-[0.08em] uppercase sm:text-4xl">
+              Loyalty &amp; Membership
+            </h1>
+            <p className="mt-2 max-w-xl text-sm text-neutral-300">
+              Earn points on every order, redeem directly at checkout (1 pt = ₹{tierConfig?.INR_PER_POINT ?? 1}), unlock free express shipping in Silver &amp; Obsidian, and collect birthday bonus drops.
+            </p>
+          </div>
+          {account && (
+            <div className="border border-neutral-700 bg-neutral-900 p-5 min-w-[260px]">
+              <span className="text-[10px] font-bold tracking-[0.2em] text-neutral-400 uppercase">
+                Current Tier
+              </span>
+              <p className="mt-1 text-2xl font-bold tracking-wider uppercase text-[#F5F0E6]">
+                {account.tier}
+              </p>
+              <div className="mt-3 flex items-baseline justify-between border-t border-neutral-800 pt-3">
+                <span className="text-xs text-neutral-400">Available Points</span>
+                <span className="text-xl font-bold">{account.pointsBalance} pts</span>
+              </div>
+              {nextTier && (
+                <p className="mt-1.5 text-[11px] text-neutral-400">
+                  {Math.max(0, nextTier.target - account.lifetimePoints)} lifetime pts to{" "}
+                  {nextTier.name}
+                </p>
+              )}
+            </div>
+          )}
+        </div>
+      </div>
+
+      {/* Tier Matrix */}
+      <div className="mt-8 grid grid-cols-1 gap-5 md:grid-cols-3">
+        {[
+          {
+            tier: "ARCHIVE",
+            threshold: "0 Lifetime Pts",
+            perks: "1 pt per ₹50 spent • Early lookbook access • 100 pt Birthday bonus",
+          },
+          {
+            tier: "SILVER",
+            threshold: "500+ Lifetime Pts",
+            perks: "Member vouchers • Priority restock alerts • 250 pt Birthday bonus",
+          },
+          {
+            tier: "OBSIDIAN",
+            threshold: "1,500+ Lifetime Pts",
+            perks: "Private studio styling • First access to Archive drops • 500 pt Birthday bonus",
+          },
+        ].map((t) => (
+          <div
+            key={t.tier}
+            className={`border p-5 ${
+              account?.tier === t.tier
+                ? "border-[#0A0A0A] bg-[#F5F0E6]/45"
+                : "border-neutral-200 bg-white"
+            }`}
+          >
+            <div className="flex items-center justify-between">
+              <span className="text-sm font-bold tracking-wider uppercase">{t.tier}</span>
+              <Award className="h-4 w-4 text-[#0A0A0A]" />
+            </div>
+            <p className="mt-1 text-xs font-semibold text-neutral-500">{t.threshold}</p>
+            <p className="mt-3 text-xs leading-relaxed text-neutral-700">{t.perks}</p>
+          </div>
+        ))}
+      </div>
+
+      {!user && !loading ? (
+        <div className="mt-10 border border-neutral-200 bg-[#F7F7F5] p-8 text-center space-y-4">
+          <p className="text-sm font-bold uppercase">
+            Sign in to access your Loyalty Points, Referral Code &amp; Birthday Rewards
+          </p>
+          <p className="text-xs text-neutral-600 max-w-md mx-auto">
+            Demo Shopper Account: <code className="font-mono">aanya@thriftculture.in</code> /{" "}
+            <code className="font-mono">Customer@2026</code> (SILVER tier, 650 pts).
+          </p>
+          <Link
+            href="/account"
+            className="inline-block bg-[#0A0A0A] px-6 py-3 text-xs font-bold tracking-wider text-[#F5F0E6] uppercase"
+          >
+            Sign In / Join Circle
+          </Link>
+        </div>
+      ) : account ? (
+        <div className="mt-10 grid grid-cols-1 gap-8 lg:grid-cols-12">
+          {/* Left: Referrals & Birthday */}
+          <div className="lg:col-span-5 space-y-6">
+            <div className="border border-neutral-200 bg-white p-6 space-y-4">
+              <div className="flex items-center gap-2">
+                <Users className="h-4 w-4" />
+                <h2 className="text-xs font-bold tracking-[0.16em] uppercase">
+                  Referral Program (Earn 250 Pts)
+                </h2>
+              </div>
+              <p className="text-xs text-neutral-600">
+                Share your code with friends. When their first order completes, you both earn 250 bonus points!
+              </p>
+              <div className="flex items-center justify-between border border-dashed border-[#0A0A0A] bg-[#F5F0E6]/40 px-4 py-3">
+                <span className="font-mono text-sm font-bold">{account.referralCode}</span>
+                <button
+                  type="button"
+                  onClick={() => {
+                    navigator.clipboard?.writeText(account.referralCode);
+                    showToast("Referral code copied!", "success");
+                  }}
+                  className="inline-flex items-center gap-1 text-xs font-bold uppercase hover:underline"
+                >
+                  <Copy className="h-3.5 w-3.5" /> Copy
+                </button>
+              </div>
+
+              <form onSubmit={handleApplyReferral} className="pt-2 border-t border-neutral-200 space-y-2">
+                <label className="block text-[11px] font-bold uppercase text-neutral-600">
+                  Have a Friend&apos;s Referral Code?
+                </label>
+                <div className="flex gap-2">
+                  <input
+                    type="text"
+                    value={refCodeInput}
+                    onChange={(e) => setRefCodeInput(e.target.value)}
+                    placeholder="Enter referral code (e.g. FOUNDER500)"
+                    className="flex-1 border border-neutral-300 px-3 py-2 text-xs uppercase outline-none focus:border-[#0A0A0A]"
+                  />
+                  <button
+                    type="submit"
+                    disabled={submitting}
+                    className="bg-[#0A0A0A] px-4 py-2 text-xs font-bold text-[#F5F0E6] uppercase"
+                  >
+                    Apply
+                  </button>
+                </div>
+              </form>
+              {referrals.length > 0 && (
+                <p className="text-[11px] text-neutral-500">
+                  Active Referrals Invited: <strong>{referrals.length}</strong>
+                </p>
+              )}
+            </div>
+
+            <form
+              onSubmit={handleClaimBirthday}
+              className="border border-neutral-200 bg-white p-6 space-y-3"
+            >
+              <div className="flex items-center gap-2">
+                <Gift className="h-4 w-4" />
+                <h2 className="text-xs font-bold tracking-[0.16em] uppercase">
+                  Annual Birthday Bonus
+                </h2>
+              </div>
+              <p className="text-xs text-neutral-600">
+                Save your birth month &amp; day (`MM-DD`) to claim your tier&apos;s annual birthday reward during your birth month.
+              </p>
+              <div className="flex gap-2">
+                <input
+                  type="text"
+                  pattern="\d{2}-\d{2}"
+                  required
+                  value={birthMonthDay}
+                  onChange={(e) => setBirthMonthDay(e.target.value)}
+                  placeholder="MM-DD"
+                  className="flex-1 border border-neutral-300 px-3 py-2 text-xs outline-none focus:border-[#0A0A0A]"
+                />
+                <button
+                  type="submit"
+                  disabled={submitting}
+                  className="bg-[#0A0A0A] px-4 py-2 text-xs font-bold text-[#F5F0E6] uppercase"
+                >
+                  Save &amp; Claim
+                </button>
+              </div>
+            </form>
+          </div>
+
+          {/* Right: Points Ledger */}
+          <div className="lg:col-span-7 border border-neutral-200 bg-white p-6">
+            <div className="flex items-center justify-between border-b border-neutral-200 pb-4">
+              <div className="flex items-center gap-2">
+                <Ticket className="h-4 w-4" />
+                <h2 className="text-xs font-bold tracking-[0.16em] uppercase">
+                  Points Activity Ledger
+                </h2>
+              </div>
+              <span className="text-xs text-neutral-500">
+                Lifetime Earned: {account.lifetimePoints} pts
+              </span>
+            </div>
+
+            {account.transactions.length === 0 ? (
+              <p className="py-10 text-center text-xs text-neutral-500">
+                No loyalty transactions recorded yet. Place an order or redeem a code!
+              </p>
+            ) : (
+              <div className="divide-y divide-neutral-200">
+                {account.transactions.map((tx) => (
+                  <div
+                    key={tx.id}
+                    className="flex items-center justify-between py-3.5 text-xs"
+                  >
+                    <div>
+                      <p className="font-semibold text-[#0A0A0A]">{tx.description}</p>
+                      <p className="text-[11px] text-neutral-400">
+                        {tx.type} &bull;{" "}
+                        {new Date(tx.createdAt).toLocaleDateString("en-IN")}
+                      </p>
+                    </div>
+                    <span
+                      className={`font-bold ${
+                        tx.points >= 0 ? "text-emerald-700" : "text-[#E50010]"
+                      }`}
+                    >
+                      {tx.points >= 0 ? `+${tx.points}` : tx.points} pts
+                    </span>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+        </div>
+      ) : null}
+    </div>
+  );
+}

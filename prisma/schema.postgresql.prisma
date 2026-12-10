@@ -1,8 +1,4 @@
-// Production PostgreSQL schema (for Neon, Supabase, Railway, or AWS RDS).
-// To switch to PostgreSQL in production:
-//   1. Copy this file over prisma/schema.prisma
-//   2. Set DATABASE_URL in .env to your postgresql:// connection string
-//   3. Run: npx prisma migrate deploy && npx prisma db seed
+// Production PostgreSQL schema (for Netlify DB, Neon, Supabase, Railway, or AWS RDS).
 
 generator client {
   provider      = "prisma-client-js"
@@ -72,6 +68,13 @@ enum BannerPlacement {
   EDITORIAL
 }
 
+enum LoyaltyTier {
+  BRONZE
+  SILVER
+  GOLD
+  OBSIDIAN
+}
+
 model User {
   id                  String    @id @default(cuid())
   email               String    @unique
@@ -84,18 +87,34 @@ model User {
   verificationExpires DateTime?
   resetToken          String?   @unique
   resetExpires        DateTime?
+  birthMonthDay       String?
+  fitProfileJson      String?
+  fitConsentAt        DateTime?
+  analyticsConsent    Boolean   @default(true)
   isActive            Boolean   @default(true)
   createdAt           DateTime  @default(now())
   updatedAt           DateTime  @updatedAt
 
-  adminProfile       AdminProfile?
-  addresses          Address[]
-  cart               Cart?
-  wishlist           Wishlist[]
-  orders             Order[]
-  reviews            Review[]
-  returns            ReturnRequest[]
-  emailNotifications EmailNotification[]
+  adminProfile           AdminProfile?
+  addresses              Address[]
+  cart                   Cart?
+  wishlist               Wishlist[]
+  orders                 Order[]
+  reviews                Review[]
+  returns                ReturnRequest[]
+  emailNotifications     EmailNotification[]
+  loyaltyAccount         LoyaltyAccount?
+  referralsMade          Referral[]              @relation("ReferrerUser")
+  referralReceived       Referral?               @relation("RefereeUser")
+  recentlyViewed         RecentlyViewed[]
+  alerts                 ProductAlert[]
+  notificationPreference NotificationPreference?
+  inAppNotifications     InAppNotification[]
+  savedLists             SavedList[]
+  supportTickets         SupportTicket[]
+  auditLogs              AdminAuditLog[]
+  analyticsEvents        AnalyticsEvent[]
+  giftCardsPurchased     GiftCard[]
 
   @@index([email])
   @@index([role])
@@ -139,9 +158,13 @@ model Product {
   title           String
   slug            String   @unique
   skuPrefix       String
+  barcode         String?  @unique
   description     String
   fabricCare      String?
   fitNote         String?
+  modelInfo       String?
+  measurementJson String?
+  occasionTags    String?
   basePrice       Int
   compareAtPrice  Int?
   discountPercent Int      @default(0)
@@ -157,12 +180,16 @@ model Product {
   createdAt       DateTime @default(now())
   updatedAt       DateTime @updatedAt
 
-  category   Category         @relation(fields: [categoryId], references: [id])
-  images     ProductImage[]
-  variants   ProductVariant[]
-  wishlists  Wishlist[]
-  orderItems OrderItem[]
-  reviews    Review[]
+  category        Category         @relation(fields: [categoryId], references: [id])
+  images          ProductImage[]
+  variants        ProductVariant[]
+  wishlists       Wishlist[]
+  orderItems      OrderItem[]
+  reviews         Review[]
+  lookbookItems   LookbookItem[]
+  recentlyViewed  RecentlyViewed[]
+  alerts          ProductAlert[]
+  savedListItems  SavedListItem[]
 
   @@index([slug])
   @@index([categoryId])
@@ -215,12 +242,14 @@ model ProductVariant {
   priceOverride Int?
   isActive      Boolean @default(true)
 
-  product    Product     @relation(fields: [productId], references: [id], onDelete: Cascade)
-  size       Size        @relation(fields: [sizeId], references: [id])
-  color      Color       @relation(fields: [colorId], references: [id])
-  inventory  Inventory?
-  cartItems  CartItem[]
-  orderItems OrderItem[]
+  product        Product          @relation(fields: [productId], references: [id], onDelete: Cascade)
+  size           Size             @relation(fields: [sizeId], references: [id])
+  color          Color            @relation(fields: [colorId], references: [id])
+  inventory      Inventory?
+  cartItems      CartItem[]
+  orderItems     OrderItem[]
+  storeInventory StoreInventory[]
+  alerts         ProductAlert[]
 
   @@unique([productId, sizeId, colorId])
   @@index([productId])
@@ -266,10 +295,11 @@ model CartItem {
 }
 
 model Wishlist {
-  id        String   @id @default(cuid())
-  userId    String
-  productId String
-  createdAt DateTime @default(now())
+  id         String   @id @default(cuid())
+  userId     String
+  productId  String
+  priceAtAdd Int?
+  createdAt  DateTime @default(now())
 
   user    User    @relation(fields: [userId], references: [id], onDelete: Cascade)
   product Product @relation(fields: [productId], references: [id], onDelete: Cascade)
@@ -320,40 +350,54 @@ model Coupon {
 }
 
 model Order {
-  id                 String        @id @default(cuid())
-  orderNumber        String        @unique
-  userId             String
-  email              String
-  shippingFullName   String
-  shippingPhone      String
-  shippingLine1      String
-  shippingLine2      String?
-  shippingCity       String
-  shippingState      String
-  shippingPostalCode String
-  shippingCountry    String        @default("India")
-  subtotal           Int
-  discountAmount     Int           @default(0)
-  shippingCost       Int           @default(0)
-  taxAmount          Int           @default(0)
-  totalAmount        Int
-  currency           String        @default("INR")
-  status             OrderStatus   @default(PENDING)
-  paymentStatus      PaymentStatus @default(PENDING)
-  paymentMethod      String        @default("RAZORPAY")
-  couponId           String?
-  trackingNumber     String?
-  courierName        String?
-  notes              String?
-  estimatedDelivery  DateTime?
-  createdAt          DateTime      @default(now())
-  updatedAt          DateTime      @updatedAt
+  id                  String        @id @default(cuid())
+  orderNumber         String        @unique
+  userId              String
+  email               String
+  shippingFullName    String
+  shippingPhone       String
+  shippingLine1       String
+  shippingLine2       String?
+  shippingCity        String
+  shippingState       String
+  shippingPostalCode  String
+  shippingCountry     String        @default("India")
+  subtotal            Int
+  discountAmount      Int           @default(0)
+  shippingCost        Int           @default(0)
+  taxAmount           Int           @default(0)
+  totalAmount         Int
+  currency            String        @default("INR")
+  status              OrderStatus   @default(PENDING)
+  paymentStatus       PaymentStatus @default(PENDING)
+  paymentMethod       String        @default("RAZORPAY")
+  couponId            String?
+  trackingNumber      String?
+  courierName         String?
+  notes               String?
+  estimatedDelivery   DateTime?
+  fulfillmentType     String        @default("DELIVERY")
+  pickupStoreId       String?
+  pickupCode          String?
+  pickupStatus        String?
+  isGift              Boolean       @default(false)
+  giftWrap            Boolean       @default(false)
+  giftWrapCost        Int           @default(0)
+  giftMessage         String?
+  giftCardCode        String?
+  giftCardAmount      Int           @default(0)
+  loyaltyPointsUsed   Int           @default(0)
+  loyaltyDiscount     Int           @default(0)
+  loyaltyPointsEarned Int           @default(0)
+  createdAt           DateTime      @default(now())
+  updatedAt           DateTime      @updatedAt
 
-  user     User            @relation(fields: [userId], references: [id])
-  coupon   Coupon?         @relation(fields: [couponId], references: [id], onDelete: SetNull)
-  items    OrderItem[]
-  payments Payment[]
-  returns  ReturnRequest[]
+  user        User            @relation(fields: [userId], references: [id])
+  coupon      Coupon?         @relation(fields: [couponId], references: [id], onDelete: SetNull)
+  pickupStore Store?          @relation(fields: [pickupStoreId], references: [id], onDelete: SetNull)
+  items       OrderItem[]
+  payments    Payment[]
+  returns     ReturnRequest[]
 
   @@index([userId])
   @@index([orderNumber])
@@ -434,6 +478,7 @@ model Review {
   rating             Int
   title              String?
   comment            String
+  fitFeedback        String?
   isVerifiedPurchase Boolean  @default(false)
   isApproved         Boolean  @default(true)
   createdAt          DateTime @default(now())
@@ -512,4 +557,343 @@ model ContactMessage {
   message     String
   status      String   @default("OPEN")
   createdAt   DateTime @default(now())
+}
+
+model LoyaltyAccount {
+  id                     String      @id @default(cuid())
+  userId                 String      @unique
+  tier                   LoyaltyTier @default(BRONZE)
+  pointsBalance          Int         @default(0)
+  lifetimePoints         Int         @default(0)
+  referralCode           String      @unique
+  lastBirthdayRewardYear Int?
+  createdAt              DateTime    @default(now())
+  updatedAt              DateTime    @updatedAt
+
+  user         User                 @relation(fields: [userId], references: [id], onDelete: Cascade)
+  transactions LoyaltyTransaction[]
+}
+
+model LoyaltyTransaction {
+  id          String   @id @default(cuid())
+  accountId   String
+  type        String
+  points      Int
+  description String
+  referenceId String?  @unique
+  createdAt   DateTime @default(now())
+
+  account LoyaltyAccount @relation(fields: [accountId], references: [id], onDelete: Cascade)
+
+  @@index([accountId, createdAt])
+}
+
+model Referral {
+  id           String    @id @default(cuid())
+  referrerId   String
+  refereeId    String    @unique
+  codeUsed     String
+  status       String    @default("PENDING")
+  rewardPoints Int       @default(250)
+  creditedAt   DateTime?
+  createdAt    DateTime  @default(now())
+
+  referrer User @relation("ReferrerUser", fields: [referrerId], references: [id], onDelete: Cascade)
+  referee  User @relation("RefereeUser", fields: [refereeId], references: [id], onDelete: Cascade)
+
+  @@index([referrerId])
+}
+
+model Store {
+  id           String   @id @default(cuid())
+  name         String
+  slug         String   @unique
+  city         String
+  state        String
+  address      String
+  postalCode   String
+  phone        String
+  email        String
+  openingHours String
+  latitude     Float?
+  longitude    Float?
+  features     String?
+  isActive     Boolean  @default(true)
+  createdAt    DateTime @default(now())
+
+  inventory StoreInventory[]
+  orders    Order[]
+}
+
+model StoreInventory {
+  id        String   @id @default(cuid())
+  storeId   String
+  variantId String
+  quantity  Int      @default(0)
+  updatedAt DateTime @updatedAt
+
+  store   Store          @relation(fields: [storeId], references: [id], onDelete: Cascade)
+  variant ProductVariant @relation(fields: [variantId], references: [id], onDelete: Cascade)
+
+  @@unique([storeId, variantId])
+  @@index([variantId])
+}
+
+model ProductAlert {
+  id          String    @id @default(cuid())
+  userId      String?
+  email       String
+  productId   String
+  variantId   String?
+  alertType   String
+  targetPrice Int?
+  channel     String    @default("BOTH")
+  isActive    Boolean   @default(true)
+  triggeredAt DateTime?
+  createdAt   DateTime  @default(now())
+
+  user    User?           @relation(fields: [userId], references: [id], onDelete: SetNull)
+  product Product         @relation(fields: [productId], references: [id], onDelete: Cascade)
+  variant ProductVariant? @relation(fields: [variantId], references: [id], onDelete: SetNull)
+
+  @@index([productId, alertType, isActive])
+  @@index([email])
+}
+
+model NotificationPreference {
+  id               String   @id @default(cuid())
+  userId           String   @unique
+  emailMarketing   Boolean  @default(true)
+  backInStock      Boolean  @default(true)
+  priceDrops       Boolean  @default(true)
+  orderUpdates     Boolean  @default(true)
+  pushEnabled      Boolean  @default(false)
+  consentUpdatedAt DateTime @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+}
+
+model InAppNotification {
+  id        String   @id @default(cuid())
+  userId    String
+  title     String
+  message   String
+  type      String   @default("INFO")
+  link      String?
+  isRead    Boolean  @default(false)
+  createdAt DateTime @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, isRead, createdAt])
+}
+
+model GiftCard {
+  id             String    @id @default(cuid())
+  code           String    @unique
+  initialBalance Int
+  currentBalance Int
+  currency       String    @default("INR")
+  recipientEmail String
+  recipientName  String
+  senderName     String
+  message        String?
+  purchasedById  String?
+  isActive       Boolean   @default(true)
+  expiresAt      DateTime?
+  createdAt      DateTime  @default(now())
+
+  purchasedBy  User?                 @relation(fields: [purchasedById], references: [id], onDelete: SetNull)
+  transactions GiftCardTransaction[]
+
+  @@index([code])
+}
+
+model GiftCardTransaction {
+  id           String   @id @default(cuid())
+  giftCardId   String
+  orderId      String?
+  type         String
+  amount       Int
+  balanceAfter Int
+  createdAt    DateTime @default(now())
+
+  giftCard GiftCard @relation(fields: [giftCardId], references: [id], onDelete: Cascade)
+
+  @@index([giftCardId])
+}
+
+model Lookbook {
+  id            String   @id @default(cuid())
+  title         String
+  slug          String   @unique
+  subtitle      String?
+  occasion      String?
+  coverImageUrl String
+  isActive      Boolean  @default(true)
+  sortOrder     Int      @default(0)
+  createdAt     DateTime @default(now())
+
+  items LookbookItem[]
+}
+
+model LookbookItem {
+  id         String  @id @default(cuid())
+  lookbookId String
+  productId  String
+  note       String?
+  sortOrder  Int     @default(0)
+
+  lookbook Lookbook @relation(fields: [lookbookId], references: [id], onDelete: Cascade)
+  product  Product  @relation(fields: [productId], references: [id], onDelete: Cascade)
+
+  @@unique([lookbookId, productId])
+}
+
+model RecentlyViewed {
+  id        String   @id @default(cuid())
+  userId    String?
+  sessionId String?
+  productId String
+  viewedAt  DateTime @default(now())
+
+  user    User?   @relation(fields: [userId], references: [id], onDelete: Cascade)
+  product Product @relation(fields: [productId], references: [id], onDelete: Cascade)
+
+  @@index([userId, viewedAt])
+  @@index([sessionId, viewedAt])
+}
+
+model SearchLog {
+  id           String   @id @default(cuid())
+  query        String
+  resultsCount Int      @default(0)
+  userId       String?
+  createdAt    DateTime @default(now())
+
+  @@index([query])
+  @@index([createdAt])
+}
+
+model SavedList {
+  id          String   @id @default(cuid())
+  userId      String
+  name        String
+  description String?
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  user  User            @relation(fields: [userId], references: [id], onDelete: Cascade)
+  items SavedListItem[]
+
+  @@index([userId])
+}
+
+model SavedListItem {
+  id        String   @id @default(cuid())
+  listId    String
+  productId String
+  variantId String?
+  note      String?
+  createdAt DateTime @default(now())
+
+  list    SavedList @relation(fields: [listId], references: [id], onDelete: Cascade)
+  product Product   @relation(fields: [productId], references: [id], onDelete: Cascade)
+
+  @@unique([listId, productId])
+}
+
+model SupportTicket {
+  id           String   @id @default(cuid())
+  ticketNumber String   @unique
+  userId       String?
+  email        String
+  orderNumber  String?
+  storeId      String?
+  category     String   @default("GENERAL")
+  subject      String
+  status       String   @default("OPEN")
+  priority     String   @default("NORMAL")
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  user     User?           @relation(fields: [userId], references: [id], onDelete: SetNull)
+  messages TicketMessage[]
+
+  @@index([userId])
+  @@index([status])
+}
+
+model TicketMessage {
+  id         String   @id @default(cuid())
+  ticketId   String
+  senderRole String   @default("CUSTOMER")
+  senderName String
+  body       String
+  createdAt  DateTime @default(now())
+
+  ticket SupportTicket @relation(fields: [ticketId], references: [id], onDelete: Cascade)
+
+  @@index([ticketId])
+}
+
+model AnalyticsEvent {
+  id           String   @id @default(cuid())
+  eventType    String
+  userId       String?
+  sessionId    String?
+  productId    String?
+  orderId      String?
+  query        String?
+  metadataJson String?
+  createdAt    DateTime @default(now())
+
+  user User? @relation(fields: [userId], references: [id], onDelete: SetNull)
+
+  @@index([eventType, createdAt])
+  @@index([productId, eventType])
+}
+
+model Experiment {
+  id            String   @id @default(cuid())
+  key           String   @unique
+  name          String
+  description   String?
+  variantsJson  String
+  trafficSplit  Int      @default(50)
+  isActive      Boolean  @default(true)
+  winnerVariant String?
+  createdAt     DateTime @default(now())
+}
+
+model AdminAuditLog {
+  id          String   @id @default(cuid())
+  adminId     String
+  action      String
+  entityType  String
+  entityId    String?
+  detailsJson String?
+  createdAt   DateTime @default(now())
+
+  admin User @relation(fields: [adminId], references: [id], onDelete: Cascade)
+
+  @@index([createdAt])
+  @@index([entityType])
+}
+
+model BackgroundJob {
+  id             String    @id @default(cuid())
+  type           String
+  status         String    @default("PENDING")
+  idempotencyKey String    @unique
+  payloadJson    String?
+  resultJson     String?
+  attempts       Int       @default(0)
+  maxAttempts    Int       @default(3)
+  lastError      String?
+  scheduledFor   DateTime  @default(now())
+  completedAt    DateTime?
+  createdAt      DateTime  @default(now())
+
+  @@index([status, scheduledFor])
 }

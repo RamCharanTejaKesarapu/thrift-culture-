@@ -4,9 +4,14 @@ import React, { useEffect, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
+  Award,
+  Bell,
+  Bookmark,
+  LifeBuoy,
   LogOut,
   MapPin,
   Package,
+  Ruler,
   ShieldCheck,
   Trash2,
   User as UserIcon,
@@ -38,12 +43,60 @@ interface OrderSummary {
 }
 
 export default function AccountPage() {
-  const { user, loadingAuth, refreshStore, logout, showToast } = useStore();
+  const {
+    user,
+    loadingAuth,
+    refreshStore,
+    logout,
+    showToast,
+    analyticsConsent,
+    setAnalyticsConsent,
+  } = useStore();
   const router = useRouter();
-  const [tab, setTab] = useState<"orders" | "profile" | "addresses">("orders");
+  const [tab, setTab] = useState<
+    "orders" | "profile" | "addresses" | "lists" | "alerts" | "support"
+  >("orders");
 
   const [orders, setOrders] = useState<OrderSummary[]>([]);
   const [addresses, setAddresses] = useState<AddressItem[]>([]);
+  const [loyaltySummary, setLoyaltySummary] = useState<{
+    tier: string;
+    pointsBalance: number;
+    referralCode: string;
+  } | null>(null);
+  const [savedLists, setSavedLists] = useState<
+    Array<{
+      id: string;
+      name: string;
+      items: Array<{
+        id: string;
+        product: { id: string; title: string; slug: string; basePrice: number; images: { url: string }[] };
+      }>;
+    }>
+  >([]);
+  const [alerts, setAlerts] = useState<
+    Array<{ id: string; alertType: string; targetPrice: number | null; product: { title: string; slug: string } }>
+  >([]);
+  const [notifications, setNotifications] = useState<
+    Array<{ id: string; title: string; body: string; isRead: boolean; createdAt: string }>
+  >([]);
+  const [notifPrefs, setNotifPrefs] = useState({
+    emailMarketing: true,
+    backInStock: true,
+    priceDrops: true,
+    orderUpdates: true,
+    pushEnabled: true,
+  });
+  const [fitProfile, setFitProfile] = useState<{
+    heightCm: number | null;
+    weightKg: number | null;
+    fitPreference: string | null;
+    consentAt: string | null;
+  } | null>(null);
+  const [tickets, setTickets] = useState<
+    Array<{ id: string; ticketNumber: string; subject: string; status: string; category: string }>
+  >([]);
+
   const [name, setName] = useState("");
   const [phone, setPhone] = useState("");
   const [savingProfile, setSavingProfile] = useState(false);
@@ -68,8 +121,14 @@ export default function AccountPage() {
       fetch("/api/account/profile", { cache: "no-store" }).then((r) => r.json()),
       fetch("/api/orders", { cache: "no-store" }).then((r) => r.json()),
       fetch("/api/account/addresses", { cache: "no-store" }).then((r) => r.json()),
+      fetch("/api/loyalty", { cache: "no-store" }).then((r) => (r.ok ? r.json() : null)),
+      fetch("/api/lists", { cache: "no-store" }).then((r) => (r.ok ? r.json() : { lists: [] })),
+      fetch("/api/alerts", { cache: "no-store" }).then((r) => (r.ok ? r.json() : { alerts: [] })),
+      fetch("/api/notifications", { cache: "no-store" }).then((r) => (r.ok ? r.json() : null)),
+      fetch("/api/fit/profile", { cache: "no-store" }).then((r) => (r.ok ? r.json() : null)),
+      fetch("/api/tickets", { cache: "no-store" }).then((r) => (r.ok ? r.json() : { tickets: [] })),
     ])
-      .then(([profData, ordData, addrData]) => {
+      .then(([profData, ordData, addrData, loyData, listData, alertData, notifData, fitData, ticketData]) => {
         if (!active) return;
         if (profData.user) {
           setName(profData.user.name || "");
@@ -77,6 +136,20 @@ export default function AccountPage() {
         }
         setOrders(ordData.orders || []);
         setAddresses(addrData.addresses || []);
+        if (loyData?.account) setLoyaltySummary(loyData.account);
+        setSavedLists(listData?.lists || []);
+        setAlerts(alertData?.alerts || []);
+        if (notifData) {
+          setNotifications(notifData.notifications || []);
+          if (notifData.preferences) setNotifPrefs(notifData.preferences);
+        }
+        if (fitData?.profile) {
+          setFitProfile({
+            ...fitData.profile,
+            consentAt: fitData.consentAt || null,
+          });
+        }
+        setTickets(ticketData?.tickets || []);
       })
       .catch(() => {});
     return () => {
@@ -147,6 +220,45 @@ export default function AccountPage() {
     }
   }
 
+  async function handleDeleteList(id: string) {
+    const res = await fetch(`/api/lists?listId=${encodeURIComponent(id)}`, {
+      method: "DELETE",
+    });
+    if (res.ok) {
+      setSavedLists((prev) => prev.filter((l) => l.id !== id));
+      showToast("Shopping list removed", "info");
+    }
+  }
+
+  async function handleDeleteAlert(id: string) {
+    const res = await fetch(`/api/alerts?id=${encodeURIComponent(id)}`, {
+      method: "DELETE",
+    });
+    if (res.ok) {
+      setAlerts((prev) => prev.filter((a) => a.id !== id));
+      showToast("Alert removed", "info");
+    }
+  }
+
+  async function handleTogglePref(key: keyof typeof notifPrefs) {
+    const next = { ...notifPrefs, [key]: !notifPrefs[key] };
+    setNotifPrefs(next);
+    const res = await fetch("/api/notifications", {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(next),
+    });
+    if (res.ok) showToast("Preferences updated", "success");
+  }
+
+  async function handleDeleteFitProfile() {
+    const res = await fetch("/api/fit/profile", { method: "DELETE" });
+    if (res.ok) {
+      setFitProfile(null);
+      showToast("Saved body measurements deleted", "info");
+    }
+  }
+
   if (!user) return null;
   const isAdmin = user.role === "ADMIN" || user.role === "SUPER_ADMIN";
 
@@ -194,10 +306,36 @@ export default function AccountPage() {
         </div>
       </div>
 
+      {/* Loyalty Banner */}
+      {loyaltySummary && (
+        <div className="mt-6 flex flex-wrap items-center justify-between gap-4 border border-[#0A0A0A] bg-[#F5F0E6]/50 p-4 text-xs">
+          <div className="flex items-center gap-3">
+            <Award className="h-5 w-5 text-[#0A0A0A]" />
+            <div>
+              <p className="font-bold uppercase tracking-wider">
+                {loyaltySummary.tier} Tier &bull; {loyaltySummary.pointsBalance} Circle Points
+              </p>
+              <p className="text-neutral-600">
+                Referral Code: <span className="font-mono font-bold">{loyaltySummary.referralCode}</span>
+              </p>
+            </div>
+          </div>
+          <Link
+            href="/membership"
+            className="bg-[#0A0A0A] px-4 py-2 text-[11px] font-bold tracking-wider text-[#F5F0E6] uppercase"
+          >
+            Membership Dashboard
+          </Link>
+        </div>
+      )}
+
       {/* Tabs */}
-      <div className="mt-6 flex gap-4 border-b border-neutral-200">
+      <div className="mt-6 flex flex-wrap gap-4 border-b border-neutral-200">
         {[
           { key: "orders", label: "Orders & Returns", icon: Package },
+          { key: "lists", label: `Shopping Lists (${savedLists.length})`, icon: Bookmark },
+          { key: "alerts", label: "Alerts & Privacy", icon: Bell },
+          { key: "support", label: `Support (${tickets.length})`, icon: LifeBuoy },
           { key: "profile", label: "Profile Details", icon: UserIcon },
           { key: "addresses", label: "Saved Addresses", icon: MapPin },
         ].map((t) => {
@@ -404,6 +542,221 @@ export default function AccountPage() {
                 Save Address
               </button>
             </form>
+          </div>
+        )}
+
+        {tab === "lists" && (
+          <div className="space-y-6">
+            {savedLists.length === 0 ? (
+              <div className="border border-neutral-200 p-10 text-center text-xs text-neutral-500">
+                No custom shopping lists yet. Save garments from any product page or the{" "}
+                <Link href="/outfit-builder" className="font-bold underline text-[#0A0A0A]">
+                  Outfit Builder
+                </Link>
+                .
+              </div>
+            ) : (
+              savedLists.map((lst) => (
+                <div key={lst.id} className="border border-neutral-200 bg-white p-5">
+                  <div className="flex items-center justify-between border-b border-neutral-100 pb-3">
+                    <h3 className="text-sm font-bold uppercase tracking-wider">
+                      {lst.name} ({lst.items.length})
+                    </h3>
+                    <button
+                      type="button"
+                      onClick={() => handleDeleteList(lst.id)}
+                      className="text-xs font-semibold text-neutral-400 hover:text-[#E50010]"
+                    >
+                      Delete List
+                    </button>
+                  </div>
+                  <div className="mt-4 grid grid-cols-2 gap-4 sm:grid-cols-4">
+                    {lst.items.map((it) => (
+                      <Link
+                        key={it.id}
+                        href={`/product/${it.product.slug}`}
+                        className="border border-neutral-100 p-2 text-xs hover:border-[#0A0A0A]"
+                      >
+                        <img
+                          src={it.product.images[0]?.url || "/images/prod-ivory-blazer.jpg"}
+                          alt={it.product.title}
+                          className="aspect-[3/4] w-full object-cover bg-[#F7F7F5]"
+                        />
+                        <p className="mt-2 font-bold uppercase line-clamp-1">
+                          {it.product.title}
+                        </p>
+                        <p className="text-neutral-600">
+                          {formatPrice(it.product.basePrice)}
+                        </p>
+                      </Link>
+                    ))}
+                  </div>
+                </div>
+              ))
+            )}
+          </div>
+        )}
+
+        {tab === "alerts" && (
+          <div className="grid grid-cols-1 gap-8 lg:grid-cols-12">
+            <div className="lg:col-span-6 space-y-6">
+              <div className="border border-neutral-200 bg-white p-5 space-y-3">
+                <h3 className="text-xs font-bold tracking-wider uppercase">
+                  Notification Preferences &amp; Consent
+                </h3>
+                {(
+                  [
+                    { k: "emailMarketing", l: "Promotional Drops & Member Emails" },
+                    { k: "backInStock", l: "Back-in-Stock & Size Availability Alerts" },
+                    { k: "priceDrops", l: "Wishlist Price Drop Alerts" },
+                    { k: "orderUpdates", l: "Order, Shipping & Pickup Updates" },
+                    { k: "pushEnabled", l: "In-App Notification Alerts" },
+                  ] as const
+                ).map((item) => (
+                  <label
+                    key={item.k}
+                    className="flex items-center justify-between text-xs cursor-pointer"
+                  >
+                    <span>{item.l}</span>
+                    <input
+                      type="checkbox"
+                      checked={Boolean(notifPrefs[item.k])}
+                      onChange={() => handleTogglePref(item.k)}
+                      className="accent-[#0A0A0A]"
+                    />
+                  </label>
+                ))}
+                <label className="flex items-center justify-between border-t border-neutral-200 pt-3 text-xs cursor-pointer">
+                  <span>Personalized Browsing &amp; Fit Telemetry Consent</span>
+                  <input
+                    type="checkbox"
+                    checked={analyticsConsent !== false}
+                    onChange={(e) => setAnalyticsConsent(e.target.checked)}
+                    className="accent-[#0A0A0A]"
+                  />
+                </label>
+              </div>
+
+              <div className="border border-neutral-200 bg-[#F7F7F5] p-5 text-xs space-y-2">
+                <div className="flex items-center justify-between">
+                  <span className="font-bold uppercase tracking-wider flex items-center gap-1.5">
+                    <Ruler className="h-3.5 w-3.5" /> Saved Fit Profile Data
+                  </span>
+                  {fitProfile && (
+                    <button
+                      type="button"
+                      onClick={handleDeleteFitProfile}
+                      className="text-[11px] font-bold text-[#E50010] underline"
+                    >
+                      Delete Measurements
+                    </button>
+                  )}
+                </div>
+                {fitProfile && (fitProfile.heightCm || fitProfile.weightKg) ? (
+                  <p className="text-neutral-600">
+                    Height: {fitProfile.heightCm} cm &bull; Weight: {fitProfile.weightKg} kg
+                    &bull; Pref: {fitProfile.fitPreference || "REGULAR"}
+                    {fitProfile.consentAt &&
+                      ` (Consented ${new Date(fitProfile.consentAt).toLocaleDateString("en-IN")})`}
+                  </p>
+                ) : (
+                  <p className="text-neutral-500">
+                    No body measurements stored. Use the Find My Size tool on any product page with consent checked to save.
+                  </p>
+                )}
+              </div>
+            </div>
+
+            <div className="lg:col-span-6 space-y-6">
+              <div className="border border-neutral-200 bg-white p-5 space-y-3">
+                <h3 className="text-xs font-bold tracking-wider uppercase">
+                  Active Product Alerts ({alerts.length})
+                </h3>
+                {alerts.length === 0 ? (
+                  <p className="text-xs text-neutral-500">
+                    No active restock or price drop alerts.
+                  </p>
+                ) : (
+                  alerts.map((al) => (
+                    <div
+                      key={al.id}
+                      className="flex items-center justify-between border-b border-neutral-100 pb-2 text-xs"
+                    >
+                      <div>
+                        <Link
+                          href={`/product/${al.product.slug}`}
+                          className="font-bold hover:underline"
+                        >
+                          {al.product.title}
+                        </Link>
+                        <p className="text-[11px] text-neutral-500">
+                          {al.alertType.replaceAll("_", " ")}
+                          {al.targetPrice ? ` (Target ${formatPrice(al.targetPrice)})` : ""}
+                        </p>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => handleDeleteAlert(al.id)}
+                        className="text-neutral-400 hover:text-[#E50010]"
+                      >
+                        <Trash2 className="h-4 w-4" />
+                      </button>
+                    </div>
+                  ))
+                )}
+              </div>
+
+              {notifications.length > 0 && (
+                <div className="border border-neutral-200 bg-white p-5 space-y-2">
+                  <h3 className="text-xs font-bold tracking-wider uppercase">
+                    Recent Inbox Updates
+                  </h3>
+                  {notifications.slice(0, 6).map((n) => (
+                    <div key={n.id} className="border-b border-neutral-100 pb-2 text-xs">
+                      <p className="font-semibold">{n.title}</p>
+                      <p className="text-neutral-600">{n.body}</p>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+          </div>
+        )}
+
+        {tab === "support" && (
+          <div className="space-y-4">
+            <div className="flex items-center justify-between">
+              <p className="text-xs text-neutral-600">
+                Track existing inquiries or open a new support/return ticket.
+              </p>
+              <Link
+                href="/support"
+                className="bg-[#0A0A0A] px-4 py-2 text-xs font-bold text-[#F5F0E6] uppercase"
+              >
+                Open Support Center
+              </Link>
+            </div>
+            {tickets.length === 0 ? (
+              <p className="border border-neutral-200 p-8 text-center text-xs text-neutral-500">
+                No support tickets yet.
+              </p>
+            ) : (
+              tickets.map((tk) => (
+                <div
+                  key={tk.id}
+                  className="flex items-center justify-between border border-neutral-200 p-4 text-xs"
+                >
+                  <div>
+                    <span className="font-mono font-bold">{tk.ticketNumber}</span>
+                    <span className="ml-2 text-neutral-500">{tk.category}</span>
+                    <p className="font-semibold">{tk.subject}</p>
+                  </div>
+                  <Link href="/support" className="font-bold underline uppercase">
+                    {tk.status} →
+                  </Link>
+                </div>
+              ))
+            )}
           </div>
         )}
       </div>

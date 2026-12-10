@@ -12,7 +12,12 @@ export type EmailEventType =
   | "DELIVERY_CONFIRMATION"
   | "ORDER_CANCELLATION"
   | "REFUND_UPDATE"
-  | "PROMOTIONAL_CAMPAIGN";
+  | "PROMOTIONAL_CAMPAIGN"
+  | "BACK_IN_STOCK"
+  | "PRICE_DROP"
+  | "ABANDONED_CART"
+  | "GIFT_CARD"
+  | "DAILY_REPORT";
 
 interface SendEmailInput {
   to: string;
@@ -328,6 +333,75 @@ export async function sendPromotionalEmail(params: {
       params.headline,
       `<p>${params.bodyText}</p>
        <p style="margin-top:24px;"><a href="${APP_URL}${params.ctaPath || "/shop"}" style="display:inline-block;background:#E50010;color:#FFFFFF;padding:12px 24px;text-decoration:none;font-size:12px;letter-spacing:0.15em;font-weight:600;">${params.ctaText || "EXPLORE DROP"}</a></p>`
+    ),
+  });
+}
+
+export async function sendProductAlertEmail(params: {
+  to: string;
+  userId?: string | null;
+  alertType: "BACK_IN_STOCK" | "PRICE_DROP";
+  productTitle: string;
+  productSlug: string;
+  price: number;
+  note?: string;
+}) {
+  const isPrice = params.alertType === "PRICE_DROP";
+  return dispatchEmail({
+    to: params.to,
+    userId: params.userId ?? null,
+    type: params.alertType,
+    subject: isPrice
+      ? `Price Drop Alert: ${params.productTitle} is now ${formatPrice(params.price)}`
+      : `Back in Stock: ${params.productTitle}`,
+    html: wrapBrandTemplate(
+      isPrice ? "Your Saved Piece Dropped in Price" : "Your Requested Size Is Back",
+      `<p><strong>${params.productTitle}</strong> is currently available at <strong>${formatPrice(params.price)}</strong>.</p>
+       ${params.note ? `<p>${params.note}</p>` : ""}
+       <p style="margin-top:24px;"><a href="${APP_URL}/product/${params.productSlug}" style="display:inline-block;background:#0A0A0A;color:#F5F0E6;padding:12px 24px;text-decoration:none;font-size:12px;letter-spacing:0.15em;font-weight:600;">SHOP NOW</a></p>`
+    ),
+  });
+}
+
+export async function sendAbandonedCartEmail(params: {
+  to: string;
+  userId?: string | null;
+  name: string;
+  itemCount: number;
+  cartValue: number;
+}) {
+  return dispatchEmail({
+    to: params.to,
+    userId: params.userId ?? null,
+    type: "ABANDONED_CART",
+    subject: "You left pieces in your Thrift Culture bag",
+    html: wrapBrandTemplate(
+      `Still thinking about your ${params.itemCount} item(s)?`,
+      `<p>Hi ${params.name}, your curated bag worth <strong>${formatPrice(params.cartValue)}</strong> is reserved for a limited time.</p>
+       <p>Complete checkout with code <strong>THRIFT10</strong> for 10% off orders above ₹1,499.</p>
+       <p style="margin-top:24px;"><a href="${APP_URL}/cart" style="display:inline-block;background:#0A0A0A;color:#F5F0E6;padding:12px 24px;text-decoration:none;font-size:12px;letter-spacing:0.15em;font-weight:600;">RETURN TO BAG</a></p>`
+    ),
+  });
+}
+
+export async function sendGiftCardEmail(params: {
+  to: string;
+  recipientName: string;
+  senderName: string;
+  code: string;
+  amount: number;
+  message?: string | null;
+}) {
+  return dispatchEmail({
+    to: params.to,
+    type: "GIFT_CARD",
+    subject: `${params.senderName} sent you a ${formatPrice(params.amount)} Thrift Culture Gift Card`,
+    html: wrapBrandTemplate(
+      `You Received a Digital Gift Card`,
+      `<p>Hi ${params.recipientName}, <strong>${params.senderName}</strong> gifted you <strong>${formatPrice(params.amount)}</strong> to shop at Thrift Culture.</p>
+       ${params.message ? `<blockquote style="border-left:3px solid #0A0A0A;padding-left:12px;color:#444;">"${params.message}"</blockquote>` : ""}
+       <p style="margin:20px 0;padding:14px;background:#F5F0E6;font-family:monospace;font-size:16px;font-weight:700;text-align:center;letter-spacing:0.12em;">${params.code}</p>
+       <p><a href="${APP_URL}/shop" style="display:inline-block;background:#0A0A0A;color:#F5F0E6;padding:12px 24px;text-decoration:none;font-size:12px;letter-spacing:0.15em;font-weight:600;">REDEEM AT CHECKOUT</a></p>`
     ),
   });
 }

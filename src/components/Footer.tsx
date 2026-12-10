@@ -81,13 +81,28 @@ export function Footer() {
             </h3>
             <ul className="mt-4 space-y-2.5 text-xs tracking-wider text-neutral-400">
               <li>
-                <Link href="/about" className="hover:text-[#F5F0E6]">
-                  ABOUT THRIFT CULTURE
+                <Link href="/looks" className="hover:text-[#F5F0E6]">
+                  EDITORIAL LOOKBOOKS
                 </Link>
               </li>
               <li>
-                <Link href="/shop" className="hover:text-[#F5F0E6]">
-                  FULL ARCHIVE CATALOG
+                <Link href="/outfit-builder" className="hover:text-[#F5F0E6]">
+                  OUTFIT BUILDER
+                </Link>
+              </li>
+              <li>
+                <Link href="/stylist" className="hover:text-[#F5F0E6]">
+                  AI FASHION STYLIST
+                </Link>
+              </li>
+              <li>
+                <Link href="/stores" className="hover:text-[#F5F0E6]">
+                  STORE LOCATOR
+                </Link>
+              </li>
+              <li>
+                <Link href="/gift-cards" className="hover:text-[#F5F0E6]">
+                  GIFT CARDS
                 </Link>
               </li>
               <li>
@@ -117,6 +132,16 @@ export function Footer() {
               <li>
                 <Link href="/account" className="hover:text-[#F5F0E6]">
                   MY ACCOUNT & RETURNS
+                </Link>
+              </li>
+              <li>
+                <Link href="/support" className="hover:text-[#F5F0E6]">
+                  SUPPORT TICKETS
+                </Link>
+              </li>
+              <li>
+                <Link href="/membership" className="hover:text-[#F5F0E6]">
+                  LOYALTY &amp; REWARDS
                 </Link>
               </li>
               <li>

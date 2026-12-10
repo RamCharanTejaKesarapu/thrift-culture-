@@ -2,6 +2,8 @@ import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { requireAdmin, verifySameOrigin } from "@/lib/auth";
 import { apiError, handleApiError } from "@/lib/api-utils";
+import { logAdminAudit } from "@/lib/audit";
+import { enqueueJob } from "@/lib/jobs";
 
 export async function PATCH(
   request: Request,
@@ -9,7 +11,7 @@ export async function PATCH(
 ) {
   try {
     if (!verifySameOrigin(request)) return apiError("Invalid origin", 403);
-    await requireAdmin();
+    const admin = await requireAdmin();
     const { id } = await context.params;
     const body = await request.json();
 
@@ -86,6 +88,30 @@ export async function PATCH(
       });
     });
 
+    await logAdminAudit({
+      adminId: admin.id,
+      action: "UPDATE_PRODUCT",
+      entityType: "Product",
+      entityId: id,
+      details: {
+        priceChanged: body.basePrice !== undefined && Number(body.basePrice) !== existing.basePrice,
+        stockUpdatesCount: Array.isArray(body.stockUpdates) ? body.stockUpdates.length : 0,
+      },
+    });
+
+    if (body.basePrice !== undefined && Number(body.basePrice) < existing.basePrice) {
+      await enqueueJob({
+        type: "PRICE_DROP_SCAN",
+        idempotencyKey: `PRICE_DROP_${id}_${Date.now()}`,
+      });
+    }
+    if (Array.isArray(body.stockUpdates) && body.stockUpdates.length > 0) {
+      await enqueueJob({
+        type: "BACK_IN_STOCK_SCAN",
+        idempotencyKey: `RESTOCK_${id}_${Date.now()}`,
+      });
+    }
+
     return NextResponse.json({ product: updated });
   } catch (err) {
     return handleApiError(err);
@@ -98,7 +124,7 @@ export async function DELETE(
 ) {
   try {
     if (!verifySameOrigin(request)) return apiError("Invalid origin", 403);
-    await requireAdmin();
+    const admin = await requireAdmin();
     const { id } = await context.params;
 
     const orderItemCount = await prisma.orderItem.count({
